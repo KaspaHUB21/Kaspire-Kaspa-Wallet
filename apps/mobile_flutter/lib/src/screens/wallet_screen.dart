@@ -41,7 +41,6 @@ import 'kforge_screen.dart';
 import '../widgets/kaspire_brand.dart';
 import '../widgets/nexus_bell.dart';
 import 'dapp_browser_selection_screen.dart';
-import 'upcoming_feature_screen.dart';
 import 'kron_dex_screen.dart';
 
 class WalletScreen extends StatefulWidget {
@@ -569,9 +568,8 @@ class _WalletScreenState extends State<WalletScreen> {
                 WalletDashboardActions(
                   onSend: widget.onSend,
                   onReceive: widget.onReceive,
-                  onVaults: () => _openFeature<void>(isWindowsDesktop
-                      ? CovenantVaultScreen(address: widget.address)
-                      : const UpcomingFeatureScreen(vaults: true)),
+                  onVaults: () => _openFeature<void>(
+                      CovenantVaultScreen(address: widget.address)),
                   onSwap: () async {
                     await _openFeature<void>(DexSelectionScreen(
                         address:

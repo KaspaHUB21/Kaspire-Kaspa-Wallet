@@ -1960,6 +1960,7 @@ mod tests {
                 limit_daa: 5000,
                 instance: "03".repeat(32),
                 name: "Backup fixture".into(),
+                opening_hash: None,
             };
             let mut record = crate::covenant_vault::descriptor(&terms).unwrap();
             record["protocol"] = json!(crate::covenant_vault::PROTOCOL);

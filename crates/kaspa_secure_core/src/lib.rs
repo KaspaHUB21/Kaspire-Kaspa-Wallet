@@ -265,6 +265,12 @@ pub fn generate_wallet_with_word_count(
     passphrase: &str,
     word_count: usize,
 ) -> Result<WalletMaterial> {
+    // Never change existing/imported secrets or addresses. Until a versioned
+    // NFKD migration exists, new wallets use the unambiguous ASCII subset.
+    #[cfg(not(feature = "desktop"))]
+    if !passphrase.is_ascii() {
+        return Err(CoreError::InvalidRequest("New wallets require an ASCII BIP-39 passphrase. Existing Unicode wallets must be imported with their exact original passphrase.".into()));
+    }
     // Request the full 256-bit BIP-39 entropy directly from the platform CSPRNG.
     // Android uses the operating-system random source; wasm32 uses Web Crypto.
     // If that direct call fails, retain the previous Rusty-Kaspa CSPRNG path.

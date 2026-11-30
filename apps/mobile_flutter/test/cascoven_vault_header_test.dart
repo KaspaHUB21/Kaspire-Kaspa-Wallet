@@ -9,6 +9,7 @@ import 'package:kasvault_wallet/src/theme.dart';
 import 'package:kasvault_wallet/src/widgets/cascoven_vault_header.dart';
 import 'package:kasvault_wallet/src/widgets/hub21_material.dart';
 import 'package:kasvault_wallet/src/widgets/neptune_material.dart';
+import 'package:kasvault_wallet/src/widgets/cosmic_material.dart';
 
 import 'covenant_vault_test.dart' show ScreenVaultService, owner;
 
@@ -111,6 +112,8 @@ void main() {
                       decoration is GlacierGlassDecoration,
                     KaspireTheme.neptune =>
                       decoration is NeptuneWaterDecoration,
+                    KaspireTheme.cosmic =>
+                      decoration is CosmicSurfaceDecoration,
                     _ => false,
                   }),
               hasLength(4));
@@ -127,7 +130,8 @@ void main() {
       });
     }
   }
-  testWidgets('recovery expansion has exactly the requested shortened copy',
+  testWidgets(
+      'recovery explains mandatory file protection and dead-man exception',
       (tester) async {
     final service = ScreenVaultService();
     await tester.pumpWidget(MaterialApp(
@@ -138,14 +142,18 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Post-quantum recovery protection'));
     await tester.pumpAndSettle();
-    expect(
-        find.text(
-            'Vault recovery files use Argon2id, XChaCha20-Poly1305, ML-KEM-1024 and ML-DSA-87. A strong password remains essential.'),
+    expect(find.textContaining('New Time Lock opening files use Argon2id'),
         findsOneWidget);
-    expect(find.textContaining('has not been independently audited'),
-        findsNothing);
-    expect(find.textContaining('It does not make wallet signatures'),
-        findsNothing);
+    expect(
+        find.textContaining('wallet seed alone is not enough'), findsOneWidget);
+    expect(
+        find.textContaining('Dead Man’s Switch uses public recovery metadata'),
+        findsOneWidget);
+    expect(find.textContaining('experimental'), findsNothing);
+    expect(
+        find.textContaining(
+            'Wallet signatures remain Schnorr, not post-quantum signatures.'),
+        findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     service.close();
   });

@@ -7,6 +7,9 @@ import '../services/dapp_session_service.dart';
 import '../theme.dart';
 import '../services/app_settings.dart';
 import 'dapp_qr_scanner_screen.dart';
+import '../services/network_settings.dart';
+import 'evm_saved_payments_screen.dart';
+import '../platform.dart';
 
 class DappSessionsScreen extends StatefulWidget {
   const DappSessionsScreen({super.key});
@@ -129,6 +132,15 @@ class _DappSessionsScreenState extends State<DappSessionsScreen> {
           24 + MediaQuery.viewPaddingOf(context).bottom,
         ),
         children: [
+          if (NetworkSettings.isEvm && !isWindowsDesktop) ...[
+            OutlinedButton.icon(
+              icon: const Icon(Icons.restore_rounded),
+              label: const Text('Saved L2 payments'),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const EvmSavedPaymentsScreen())),
+            ),
+            const SizedBox(height: 16),
+          ],
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(

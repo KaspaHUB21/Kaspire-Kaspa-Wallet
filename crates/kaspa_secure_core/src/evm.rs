@@ -33,6 +33,8 @@ pub struct EvmTransactionRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreparedEvmTransaction {
+    pub data: String,
+    pub unsigned_transaction_hash: String,
     pub from: String,
     pub to: String,
     pub recipient: String,
@@ -130,6 +132,8 @@ fn validate(request: &EvmTransactionRequest) -> Result<()> {
 fn review(request: &EvmTransactionRequest) -> Result<PreparedEvmTransaction> {
     validate(request)?;
     let mut prepared = PreparedEvmTransaction {
+        data: format!("0x{}", hex::encode(data_bytes(&request.data)?)),
+        unsigned_transaction_hash: hex::encode(keccak(&unsigned_rlp(request)?)),
         from: request.from.to_lowercase(),
         to: request.to.to_lowercase(),
         recipient: request.recipient.to_lowercase(),
@@ -158,11 +162,17 @@ pub fn prepare_evm_transaction(request: &EvmTransactionRequest) -> Result<Prepar
 }
 
 fn parse_uint(value: &str) -> Result<Vec<u8>> {
+    // Bound work before scanning/converting untrusted dApp or RPC quantities.
+    // A uint256 has at most 78 decimal digits. Use a fixed-width accumulator;
+    // accepting a 78-digit string alone would still allow values above 2^256-1.
+    if value.len() > 78 {
+        return Err(CoreError::InvalidRequest("EVM integer exceeds uint256".into()));
+    }
     let value = value.trim();
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(CoreError::InvalidRequest("invalid EVM integer".into()));
     }
-    let mut result = vec![0u8];
+    let mut result = [0u8; 32];
     for digit in value.bytes().map(|byte| byte - b'0') {
         let mut carry = digit as u16;
         for byte in result.iter_mut().rev() {
@@ -171,17 +181,10 @@ fn parse_uint(value: &str) -> Result<Vec<u8>> {
             carry = next >> 8;
         }
         if carry != 0 {
-            result.insert(0, carry as u8);
+            return Err(CoreError::InvalidRequest("EVM integer exceeds uint256".into()));
         }
     }
-    while result.len() > 1 && result[0] == 0 {
-        result.remove(0);
-    }
-    if result == [0] {
-        Ok(Vec::new())
-    } else {
-        Ok(result)
-    }
+    Ok(result[result.iter().position(|byte| *byte != 0).unwrap_or(32)..].to_vec())
 }
 
 fn address_bytes(value: &str) -> Result<Vec<u8>> {
@@ -263,6 +266,30 @@ pub fn sign_evm_transaction(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uint256_bounds_reject_before_review_and_signing() {
+        let max = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+        let overflow = "115792089237316195423570985008687907853269984665640564039457584007913129639936";
+        assert_eq!(parse_uint(max).unwrap(), vec![255; 32]);
+        assert_eq!(parse_uint("0001").unwrap(), vec![1]);
+        assert!(parse_uint("0").unwrap().is_empty());
+        for invalid in [overflow, "-1", "0x1", "", &"9".repeat(65536), &"0".repeat(65536)] {
+            assert!(parse_uint(invalid).is_err());
+        }
+        for chain in [IGRA_CHAIN_ID, KASPLEX_CHAIN_ID] {
+            let (secret, mut request) = transfer(chain, 1);
+            let original = prepare_evm_transaction(&request).unwrap();
+            request.value_wei = overflow.into();
+            assert!(prepare_evm_transaction(&request).is_err());
+            assert!(sign_evm_transaction(&secret, &request, &original.review_hash).is_err());
+            request.value_wei = max.into();
+            request.gas_price_wei = max.into();
+            assert!(prepare_evm_transaction(&request).is_ok());
+            request.gas_price_wei = overflow.into();
+            assert!(prepare_evm_transaction(&request).is_err());
+        }
+    }
 
     fn transfer(chain_id: u64, nonce: u64) -> (String, EvmTransactionRequest) {
         let secret = format!("private:{}", "42".repeat(32));
@@ -379,6 +406,10 @@ mod tests {
             data_bytes(&request.data).unwrap()
         );
         assert_eq!(tx.at(4).unwrap().data().unwrap(), &[] as &[u8]);
+        let mut changed = request.clone();
+        changed.data = format!("0x095ea7b3{}{}", "33".repeat(32), "ff".repeat(32));
+        assert_ne!(prepare_evm_transaction(&changed).unwrap().review_hash, prepared.review_hash);
+        assert!(sign_evm_transaction(&secret, &changed, &prepared.review_hash).is_err());
         let mut changed = request.clone();
         changed.value_wei = "1".into();
         assert!(sign_evm_transaction(&secret, &changed, &prepared.review_hash).is_err());

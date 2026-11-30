@@ -41,6 +41,7 @@ fn main() {
                 limit_daa: if kind == "timeLock" { 5000 } else { 1200 },
                 instance: "03".repeat(32),
                 name: "Cross-platform vault".into(),
+                opening_hash: None,
             },
             amount_sompi: 100_000_000,
             current_daa: 2000,

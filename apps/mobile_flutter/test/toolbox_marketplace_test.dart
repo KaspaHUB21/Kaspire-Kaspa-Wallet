@@ -15,8 +15,7 @@ void main() {
     KaspireTheme.glacier,
     KaspireTheme.neptune
   ]) {
-    testWidgets(
-        'public toolbox retains Covenant Vaults but no dot.k marketplace in $theme',
+    testWidgets('toolbox has no vault entries or dot.k marketplace in $theme',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       PackageInfo.setMockInitialValues(
@@ -48,7 +47,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('HUB21 Toolbox'));
       await tester.pumpAndSettle();
-      expect(find.text('Kaspire Covenant Vaults'), findsOneWidget);
+      expect(find.text('Kaspire Covenant Vaults'), findsNothing);
+      expect(find.text('KasCoven Vaults'), findsNothing);
       expect(find.text('dot.k Marketplace'), findsNothing);
       expect(find.textContaining('Internal test'), findsNothing);
       expect(find.textContaining('P2SH'), findsNothing);

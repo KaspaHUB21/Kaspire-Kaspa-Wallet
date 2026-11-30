@@ -15,7 +15,6 @@ import '../services/update_service.dart';
 import '../theme.dart';
 import 'diagnostics_screen.dart';
 import 'tangem_rescue_screen.dart';
-import 'covenant_vault_screen.dart';
 import '../platform.dart';
 import '../widgets/windows_update_dialog.dart';
 import '../widgets/android_update_dialog.dart';
@@ -1084,18 +1083,8 @@ class _SettingsOverview extends StatelessWidget {
             _SettingsSection(
               icon: Icons.build_circle_outlined,
               title: 'HUB21 Toolbox',
-              subtitle: 'Explorers, vaults and developer tools',
+              subtitle: 'Explorers and developer tools',
               children: [
-                if (!isWindowsDesktop)
-                  _ToolAction(
-                    icon: Icons.lock_clock_outlined,
-                    title: 'Kaspire Covenant Vaults',
-                    subtitle: 'Time Lock and Dead Man’s Switch',
-                    onTap: () =>
-                        Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => CovenantVaultScreen(address: address),
-                    )),
-                  ),
                 if (!isWindowsDesktop)
                   _ToolAction(
                     icon: Icons.nfc_rounded,
@@ -1113,13 +1102,6 @@ class _SettingsOverview extends StatelessWidget {
                   url: 'https://kaspatoken.kaslab.space/',
                   onOpen: _open,
                 ),
-                if (!isWindowsDesktop)
-                  _ToolLink(
-                    icon: Icons.shield_outlined,
-                    title: 'KasCoven Vaults',
-                    url: 'https://vaults.kaslab.space/',
-                    onOpen: _open,
-                  ),
                 _ToolLink(
                   icon: Icons.code_rounded,
                   title: 'Kaspa Dev Tools',

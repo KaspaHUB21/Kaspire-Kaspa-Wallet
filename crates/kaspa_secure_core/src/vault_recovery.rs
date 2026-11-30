@@ -84,12 +84,10 @@ pub fn validate_record(raw: &str) -> Result<Value> {
         return Err(fail());
     }
     let record: Value = serde_json::from_str(raw).map_err(|_| fail())?;
-    if record["protocol"] != crate::covenant_vault::PROTOCOL {
-        return Err(fail());
-    }
     let terms: crate::covenant_vault::Terms =
         serde_json::from_value(record["terms"].clone()).map_err(|_| fail())?;
     let expected = crate::covenant_vault::descriptor(&terms)?;
+    if record["protocol"] != expected["protocol"] { return Err(fail()); }
     for f in [
         "vaultAddress",
         "redeemScript",
@@ -166,8 +164,23 @@ pub fn validate_record(raw: &str) -> Result<Value> {
     }
     Ok(record)
 }
+/// v2 plaintext stays inside the native security boundary.
+pub fn validate_capsule(raw: &str) -> Result<Value> {
+    let data: Value = serde_json::from_str(raw).map_err(|_| fail())?;
+    if data.get("record").is_none() {
+        let record = validate_record(raw)?;
+        if record["terms"].get("openingHash").is_some() { return Err(fail()); }
+        return Ok(record);
+    }
+    if data.as_object().ok_or_else(fail)?.len() != 2 { return Err(fail()); }
+    let record = validate_record(&data["record"].to_string())?;
+    let terms = serde_json::from_value(record["terms"].clone()).map_err(|_| fail())?;
+    let key = Zeroizing::new(hex::decode(data["openingSecret"].as_str().ok_or_else(fail)?).map_err(|_| fail())?);
+    crate::covenant_vault::verify_opening(&terms, &key)?;
+    Ok(data)
+}
 pub fn seal(password: &[u8], record: &str) -> Result<String> {
-    let record = validate_record(record)?;
+    let record = validate_capsule(record)?;
     let salt = random::<32>()?;
     let nonce = random::<24>()?;
     let (kem, signing, material) = keys(password, &salt)?;
@@ -253,6 +266,6 @@ pub fn open(password: &[u8], raw: &str) -> Result<String> {
             .map_err(|_| fail())?,
     );
     let text = std::str::from_utf8(&plaintext).map_err(|_| fail())?;
-    validate_record(text)?;
+    validate_capsule(text)?;
     Ok(text.into())
 }

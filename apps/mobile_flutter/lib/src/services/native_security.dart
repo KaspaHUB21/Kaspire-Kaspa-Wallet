@@ -241,6 +241,34 @@ class NativeSecurity {
     return (jsonDecode(raw ?? '{}') as Map).cast<String, Object?>();
   }
 
+  Future<List<Map<String, Object?>>> loadEvmProviderJournal() async {
+    // Windows keeps its existing native protocol; this delivery targets Android.
+    if (isWindowsDesktop) return const [];
+    final raw = await _channel.invokeMethod<String>('loadEvmProviderJournal');
+    return (jsonDecode(raw ?? '[]') as List)
+        .map((v) => (v as Map).cast<String, Object?>())
+        .toList();
+  }
+
+  Future<void> completeEvmProviderPayment(String hash, Map receipt) =>
+      _channel.invokeMethod<void>('completeEvmProviderPayment',
+          {'hash': hash, 'receipt': jsonEncode(receipt)});
+
+  Future<Map<String, Object?>> authorizedEvmProviderPayment(
+      String hash, Map<String, Object?> savedRequest) async {
+    final prepared = await prepareEvmTransaction(savedRequest);
+    final reviewHash = '${prepared['reviewHash']}';
+    final token = await _authorizeOperation(
+        operation: 'signEvmTransaction', binding: reviewHash, fresh: true);
+    final raw =
+        await _channel.invokeMethod<String>('authorizedEvmProviderPayment', {
+      'hash': hash,
+      'reviewHash': reviewHash,
+      'authorizationToken': token,
+    });
+    return (jsonDecode(raw ?? '{}') as Map).cast<String, Object?>();
+  }
+
   Future<Map<String, Object?>> signEvmTransaction(
     Map<String, Object?> request,
     String reviewHash,
@@ -401,8 +429,10 @@ class NativeSecurity {
         .toList();
   }
 
-  Future<void> registerHdAddresses(List<NativeHdAddress> addresses) =>
+  Future<void> registerHdAddresses(List<NativeHdAddress> addresses,
+          {bool allowRemoval = false}) =>
       _channel.invokeMethod<void>('registerHdAddresses', {
+        'allowRemoval': allowRemoval,
         'addresses':
             jsonEncode(addresses.map((item) => item.toJson()).toList()),
       });
@@ -528,13 +558,46 @@ class NativeSecurity {
 
   Future<Map<String, Object?>> signCovenantVault(
       Map<String, Object?> request, String reviewHash) async {
-    final token = await _authorizeOperation(
-        operation: 'signCovenantVault', binding: reviewHash);
-    final raw = await _channel.invokeMethod<String>('signCovenantVault', {
-      'request': jsonEncode(request),
-      'reviewHash': reviewHash,
-      'authorizationToken': token,
-    });
+    String? openingToken;
+    final terms = request['terms'] as Map;
+    if (isAndroidNative &&
+        request['action'] == 'release' &&
+        terms['openingHash'] != null) {
+      openingToken = await _channel.invokeMethod<String>('unlockVaultOpening', {
+        'request': jsonEncode(request),
+        'reviewHash': reviewHash,
+        'dialogColors': _vaultDialogColors,
+      });
+      if (openingToken == null) {
+        throw StateError('Vault opening cancelled. Nothing was signed.');
+      }
+    }
+    try {
+      final token = await _authorizeOperation(
+          operation: 'signCovenantVault', binding: reviewHash);
+      final raw = await _channel.invokeMethod<String>('signCovenantVault', {
+        'request': jsonEncode(request),
+        'reviewHash': reviewHash,
+        'authorizationToken': token,
+        if (openingToken != null) 'openingToken': openingToken,
+      });
+      return (jsonDecode(raw!) as Map).cast<String, Object?>();
+    } finally {
+      if (openingToken != null) {
+        try {
+          await _channel.invokeMethod<void>('discardVaultOpening', {'openingToken': openingToken});
+        } catch (_) {
+          // Never hide a completed signature/checkpoint behind cleanup failure.
+          // Native one-use consumption, timed expiry and lock cleanup remain.
+        }
+      }
+    }
+  }
+
+  Future<Map<String, Object?>> protectVaultTerms(
+      Map<String, Object?> terms) async {
+    final raw = await _channel.invokeMethod<String>(
+        'protectVaultTerms', {'terms': jsonEncode(terms)});
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
@@ -839,7 +902,8 @@ class NativeSecurity {
   Map<String, Object?> _trestlyResult(String? raw) {
     final result = (jsonDecode(raw!) as Map).cast<String, Object?>();
     if (result['profile'] != 'trestly-mainnet-v2') {
-      throw StateError('Native swap component version mismatch. Update Kaspire before swapping.');
+      throw StateError(
+          'Native swap component version mismatch. Update Kaspire before swapping.');
     }
     return result;
   }

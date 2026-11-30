@@ -34,6 +34,4 @@ const browserDapps = [
       'assets/browser/jeetslab.jpg'),
   BrowserDapp('ANTX Universe', 'https://universe.antx.world/',
       'assets/browser/antx-universe.svg'),
-  BrowserDapp('KasCoven Vaults', 'https://vaults.kaslab.space/',
-      'assets/browser/vaults.png'),
 ];

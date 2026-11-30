@@ -23,8 +23,7 @@ internal class HiddenKasStore(
     private fun parse(raw: String): JSONObject = JSONObject(raw).also {
         check(!it.has("error")) { it.optString("error", "Native hidden KAS validation failed") }
     }
-    @Synchronized fun load(): JSONObject {
-        val id = walletId()
+    @Synchronized fun load(id: String = walletId()): JSONObject {
         val raw = prefs().getString(storage(id), null) ?: return JSONObject()
             .put("descriptor", descriptor).put("receiveCount", 0).put("changeCount", 0).put("exposed", JSONArray())
         val box = JSONObject(raw)
@@ -55,9 +54,8 @@ internal class HiddenKasStore(
         state.optString("descriptor") == "kaspire-hidden-kas-v1" &&
             state.optInt("receiveCount", -1) == 0 && state.optInt("changeCount", -1) == 0 &&
             state.optJSONArray("exposed")?.length() == 0 && !state.has("pending")
-    @Synchronized private fun save(state: JSONObject) {
+    @Synchronized fun encryptedForRestore(state: JSONObject, id: String): String {
         validate(state)
-        val id = walletId()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD("$descriptor:$id".toByteArray(Charsets.UTF_8))
@@ -65,8 +63,14 @@ internal class HiddenKasStore(
         val encrypted = try { cipher.doFinal(plain) } finally { plain.fill(0) }
         val box = JSONObject().put("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
             .put("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
-        try { check(prefs().edit().putString(storage(id), box.toString()).commit()) { "Cannot persist address exposure. No signed bytes may leave the native boundary." } }
+        return try { box.toString() }
         finally { encrypted.fill(0) }
+    }
+    @Synchronized private fun save(state: JSONObject) {
+        val id = walletId()
+        check(prefs().edit().putString(storage(id), encryptedForRestore(state, id)).commit()) {
+            "Cannot persist address exposure. No signed bytes may leave the native boundary."
+        }
     }
     fun derive(branch: Int, start: Int, count: Int): JSONArray {
         val raw = withSecret { SecureCore.deriveHiddenKas(it, branch, start, count) }
@@ -152,20 +156,27 @@ internal class HiddenKasStore(
         check(state.optJSONObject("pending")?.getString("transactionId") == transactionId) { "Saved transaction changed" }
         state.remove("pending"); save(state)
     }
-    @Synchronized fun restore(imported: JSONObject) {
+    @Synchronized fun prepareRestore(imported: JSONObject, targetId: String?, verify: (JSONObject) -> Unit): JSONObject? {
         validate(imported)
-        if (emptyRetiredState(imported)) return
-        val current = load()
+        if (emptyRetiredState(imported)) return null
+        val current = if (targetId == null) JSONObject().put("descriptor", descriptor)
+            .put("receiveCount", 0).put("changeCount", 0).put("exposed", JSONArray()) else load(targetId)
         for (name in listOf("receiveCount", "changeCount")) current.put(name, maxOf(current.getInt(name), imported.getInt(name)))
         val exposed = current.getJSONArray("exposed")
         val known = (0 until exposed.length()).map { exposed.getString(it) }.toMutableSet()
         val other = imported.getJSONArray("exposed")
         for (i in 0 until other.length()) if (known.add(other.getString(i))) exposed.put(other.getString(i))
         imported.optJSONObject("pending")?.let {
-            parse(withSecret { secret -> SecureCore.verifySavedHiddenKas(secret, it.toString()) })
+            verify(it)
             check(!current.has("pending") || current.getJSONObject("pending").getString("transactionId") == it.getString("transactionId")) { "Two different saved transactions; keep both backups" }
             current.put("pending", it)
         }
-        save(current)
+        validate(current)
+        return current
+    }
+    @Synchronized fun restore(imported: JSONObject) {
+        prepareRestore(imported, walletId()) { pending ->
+            parse(withSecret { secret -> SecureCore.verifySavedHiddenKas(secret, pending.toString()) })
+        }?.let { save(it) }
     }
 }

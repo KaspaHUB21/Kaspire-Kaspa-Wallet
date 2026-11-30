@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'network_settings.dart';
+import 'evm_quantities.dart';
 
 class EvmNetworkConfig {
   const EvmNetworkConfig({
@@ -249,7 +250,7 @@ class EvmApi {
   }
 
   Future<BigInt> nonce(String address) async =>
-      _hexInt(await rpc('eth_getTransactionCount', [address, 'pending']));
+      evmNonce(_hexInt(await rpc('eth_getTransactionCount', [address, 'pending'])));
   Future<BigInt> gasPrice() async =>
       _hexInt(await rpc('eth_gasPrice', const []));
   Future<BigInt> tokenBalance(String contract, String address) async {
@@ -261,13 +262,14 @@ class EvmApi {
   }
 
   Future<BigInt> estimateGas(
-          String from, String to, String valueWei, String data) async =>
+          String from, String to, String valueWei, String data, {BigInt? gasPrice}) async =>
       _hexInt(await rpc('eth_estimateGas', [
         {
           'from': from,
           'to': to,
           'value': _toHex(BigInt.parse(valueWei)),
-          if (data.isNotEmpty) 'data': data
+          if (data.isNotEmpty) 'data': data,
+          if (gasPrice != null) 'gasPrice': _toHex(evmUint256(gasPrice))
         }
       ]));
   Future<String> broadcast(String raw) async =>
@@ -360,7 +362,7 @@ class EvmApi {
   static String erc20TransferData(String recipient, BigInt amount) =>
       '0xa9059cbb${recipient.substring(2).padLeft(64, '0')}${amount.toRadixString(16).padLeft(64, '0')}';
   static BigInt _hexInt(Object? value) =>
-      BigInt.parse(value?.toString().replaceFirst('0x', '') ?? '0', radix: 16);
+      parseEvmHexQuantity(value);
   static String _toHex(BigInt value) => '0x${value.toRadixString(16)}';
 }
 

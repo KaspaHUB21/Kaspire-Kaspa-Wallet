@@ -9,6 +9,48 @@ import '../platform.dart';
 Map<String, Object?> vaultMap(Object? v) => (v as Map).cast<String, Object?>();
 int vaultInt(Object? v) => int.tryParse('$v') ?? 0;
 
+class VaultImportOutcome {
+  const VaultImportOutcome(
+      {required this.item,
+      required this.added,
+      required this.checked,
+      this.error});
+  final Map<String, Object?> item;
+  final bool added, checked;
+  final Object? error;
+  String get status => '${vaultMap(item['record'])['status']}';
+  bool get opened => status == 'opened' && item['pending'] == null;
+  String get title => !checked
+      ? 'Recovery saved · status unavailable'
+      : opened
+          ? 'Vault already opened'
+          : item['pending'] != null
+              ? 'Saved vault transaction preserved'
+              : status == 'locked'
+                  ? added
+                      ? 'Active vault confirmed'
+                      : 'Vault already saved'
+                  : 'Recovery saved · status unconfirmed';
+  String get description {
+    final saved = added
+        ? 'Recovery metadata was saved.'
+        : 'This vault was already saved. No duplicate was added and its newer local record was preserved.';
+    if (!checked) {
+      return '$saved The current on-chain status could not be checked. This does not confirm an active vault or restore funds. Keep the recovery file and use Refresh vaults to retry.';
+    }
+    if (opened) {
+      return '$saved This vault has already been opened. It is intentionally hidden from the active vault overview. Recovery metadata remains saved; importing it cannot restore spent funds or lock them again.';
+    }
+    if (item['pending'] != null) {
+      return '$saved An existing signed transaction is still saved. It was not replaced, signed again or submitted by this import. Check its status before taking another action.';
+    }
+    if (status == 'locked') {
+      return '$saved A confirmed spendable vault output was found. Opening still requires the appropriate wallet, covenant conditions and a separate approval.';
+    }
+    return '$saved No confirmed spendable output or verified opening was found. The vault may be pending or the node history may be incomplete. No active vault or payout is assumed. Use Refresh vaults to check again.';
+  }
+}
+
 /// Internal test only. All spendability and final broadcast checks use our node.
 /// Missing rows/errors are never evidence that a saved vault can be deleted.
 class CovenantVaultService {
@@ -68,6 +110,7 @@ class CovenantVaultService {
 
   Future<List<Map<String, Object?>>> saved() => security.loadCovenantVaults();
   Future<void> put(Map<String, Object?> item) async {
+    guard();
     final record = vaultMap(item['record']);
     await security.validateVaultRecord(record);
     final list = await saved();
@@ -78,16 +121,37 @@ class CovenantVaultService {
     } else {
       list[index] = item;
     }
+    guard();
     await security.saveCovenantVaults(list);
   }
 
-  Future<void> importRecord(Map<String, Object?> record) async {
+  Future<VaultImportOutcome> importRecord(Map<String, Object?> record,
+      {bool checkStatus = false}) async {
+    guard();
     final validated = await security.validateVaultRecord(record);
     final list = await saved();
     // An old recovery file never overwrites a newer signed transaction journal.
-    if (!list.any((e) =>
-        vaultMap(e['record'])['covenantId'] == validated['covenantId'])) {
-      await put({'record': validated});
+    final existing = list.where(
+        (e) => vaultMap(e['record'])['covenantId'] == validated['covenantId']);
+    final added = existing.isEmpty;
+    // File status is a snapshot, not on-chain proof (even if it says opened).
+    var item = added
+        ? <String, Object?>{
+            'record': {...validated, 'status': 'pending'}
+          }
+        : existing.first;
+    if (added) await put(item);
+    if (!checkStatus) {
+      return VaultImportOutcome(item: item, added: added, checked: false);
+    }
+    try {
+      item = await refresh(item);
+      return VaultImportOutcome(item: item, added: added, checked: true);
+    } catch (error) {
+      guard();
+      // Persistence succeeded, but an unavailable source is not a restored vault.
+      return VaultImportOutcome(
+          item: item, added: added, checked: false, error: error);
     }
   }
 
@@ -317,7 +381,15 @@ class CovenantVaultService {
               vaultInt(o['amount']) == vaultInt(record['amountSompi']))) {
         // The output can already be spent (e.g. on a second phone). Accepted
         // genesis/pulse proof still completes this submission, even without UTXOs.
-        record['status'] = live != null ? 'locked' : 'pending';
+        if (live != null) {
+          record['transactionId'] = live['transactionId'];
+          record['lastConfirmedCell'] = live;
+        }
+        record['status'] = live != null
+            ? 'locked'
+            : await confirmedOpening(record)
+                ? 'opened'
+                : 'pending';
         final updated = <String, Object?>{'record': record};
         await put(updated);
         return updated;
@@ -331,15 +403,20 @@ class CovenantVaultService {
         return updated;
       }
     }
-    if (live == null &&
-        record['status'] != 'opened' &&
-        await confirmedOpening(record)) {
+    if (live == null && await confirmedOpening(record)) {
       record['status'] = 'opened';
       final updated = <String, Object?>{'record': record};
       await put(updated);
       return updated;
     }
     // Empty UTXOs alone cannot establish a payout, especially after importing.
+    // Stop presenting an old locked snapshot as a confirmed active output.
+    if (live == null && pending == null && record['status'] == 'locked') {
+      record['status'] = 'pending';
+      final updated = <String, Object?>{'record': record};
+      await put(updated);
+      return updated;
+    }
     return item;
   }
 
@@ -407,7 +484,8 @@ class CovenantVaultService {
               int.parse(hex.substring(i, i + 2), radix: 16)
           ];
           final payload = vaultMap(jsonDecode(utf8.decode(bytes)));
-          if (payload['p'] != protocol || payload['action'] != 'create') {
+          if (![protocol, 'kaspire-covenant-vault-v2'].contains(payload['p']) ||
+              payload['action'] != 'create') {
             continue;
           }
           final terms = vaultMap(payload['terms']);

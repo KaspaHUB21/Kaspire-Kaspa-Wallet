@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../services/update_service.dart';
 
 Future<void> showAndroidUpdate(BuildContext context, KaspireUpdate update) =>
@@ -11,17 +10,16 @@ Future<void> showAndroidUpdate(BuildContext context, KaspireUpdate update) =>
 
 class AndroidUpdateDialog extends StatefulWidget {
   const AndroidUpdateDialog(
-      {super.key, required this.update, this.service, this.openWebsite});
+      {super.key, required this.update, this.service});
   final KaspireUpdate update;
   final UpdateService? service;
-  final Future<bool> Function(Uri)? openWebsite;
   @override
   State<AndroidUpdateDialog> createState() => _AndroidUpdateDialogState();
 }
 
 class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
   UpdateService get service => widget.service ?? UpdateService.instance;
-  String stage = 'choose';
+  String stage = 'available';
   String? token, error;
   double? progress;
   bool stopped = false;
@@ -31,26 +29,6 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
   String readable(Object value) => value is PlatformException
       ? value.message ?? 'The update could not continue. Please retry.'
       : value.toString().replaceFirst('Bad state: ', '');
-
-  Future<void> website() async {
-    setState(() {
-      error = null;
-    });
-    try {
-      final opened = await (widget.openWebsite?.call(widget.update.apkUrl) ??
-          launchUrl(widget.update.apkUrl,
-              mode: LaunchMode.externalApplication));
-      if (!opened) {
-        throw StateError('Could not open the official download. Please retry.');
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          error = readable(e);
-        });
-      }
-    }
-  }
 
   Future<void> internal() async {
     setState(() {
@@ -72,7 +50,7 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
         final next = state['stage'] as String;
         if (next == 'failed' || next == 'cancelled') {
           throw StateError(state['error']?.toString() ??
-              'Update unavailable. Retry or use the website.');
+              'Update unavailable. Please retry.');
         }
         if (next == 'ready' ||
             next == 'permission-required' ||
@@ -154,18 +132,8 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                  const Text('How would you like to update?'),
-                  const SizedBox(height: 12),
                   const Text(
-                      'Both options use the same official APK and signed release information. Your wallets and settings are kept.'),
-                  const SizedBox(height: 18),
-                  OutlinedButton.icon(
-                      onPressed: busy ? null : website,
-                      icon: const Icon(Icons.open_in_browser_rounded),
-                      label: const Text('Download from official website')),
-                  const SizedBox(height: 6),
-                  const Text(
-                      'Classic download in your browser. Open the APK to install.'),
+                      'Kaspire downloads and verifies the official APK. Confirm installation in Android. Your wallets and settings are kept.'),
                   const SizedBox(height: 16),
                   FilledButton.icon(
                       onPressed: busy
@@ -179,10 +147,7 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
                           ? 'Continue installation'
                           : stage == 'installer-opened'
                               ? 'Open Android installer again'
-                              : 'Download & install from GitHub')),
-                  const SizedBox(height: 6),
-                  const Text(
-                      'Download inside Kaspire, verify the APK, then confirm installation in Android. No external browser needed.'),
+                              : 'Download & install')),
                   if (busy) ...[
                     const SizedBox(height: 18),
                     LinearProgressIndicator(

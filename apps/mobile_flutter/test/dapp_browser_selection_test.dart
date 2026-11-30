@@ -26,7 +26,6 @@ void main() {
       'KasForge Vaults',
       'Jeetslab',
       'ANTX Universe',
-      'KasCoven Vaults',
     ]);
     expect(browserDapps[1].url, 'https://trestly.io/');
     expect(browserDapps[1].walletConnectEnabled, isTrue);
@@ -40,7 +39,8 @@ void main() {
     expect(browserDapps[news].url, 'https://kaspa.news/');
     expect(browserDapps[news].logo, 'assets/browser/kaspa-news.png');
     expect(browserDapps[news].walletConnectEnabled, isTrue);
-    expect(browserDapps.last.name, 'KasCoven Vaults');
+    expect(browserDapps.any((dapp) => dapp.home.host == 'vaults.kaslab.space'),
+        isFalse);
   });
   test('Kaspa Vision follows News with its official bundled logo and sign-in',
       () {
@@ -111,8 +111,7 @@ void main() {
       expect(find.text('Jeetslab'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('ANTX Universe'), 160);
       expect(find.text('ANTX Universe'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('KasCoven Vaults'), 160);
-      expect(find.text('KasCoven Vaults'), findsOneWidget);
+      expect(find.text('KasCoven Vaults'), findsNothing);
       await tester.scrollUntilVisible(
           find.text('Integrate your dApp into Kaspire Browser'), 160);
       await tester.pumpAndSettle();

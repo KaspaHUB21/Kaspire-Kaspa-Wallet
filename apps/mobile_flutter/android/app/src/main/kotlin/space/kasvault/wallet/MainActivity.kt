@@ -186,6 +186,8 @@ class MainActivity : FlutterFragmentActivity() {
         Triple<String, String, MethodChannel.Result>? = null
     private var selectedRestoreBackupUri: android.net.Uri? = null
     private var pendingVaultImport: Pair<List<Int>?, MethodChannel.Result>? = null
+    private val vaultOpenings = VaultOpeningAuthorizations()
+    private var vaultOpeningEpoch = 0L
     private val vaultRecoveryPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val pending = pendingVaultImport ?: return@registerForActivityResult
         pendingVaultImport = null
@@ -193,8 +195,13 @@ class MainActivity : FlutterFragmentActivity() {
         try {
             val raw = readBackup(uri)
             check(raw.length <= 512 * 1024) { "Vault recovery file is too large" }
-            check(JSONObject(raw).optString("format") == "kaspire-vault-recovery-pq-v1") { "Choose an encrypted Kaspire vault recovery file" }
-            vaultRecoveryDialog(raw, false, pending.first, pending.second)
+            val data = JSONObject(raw)
+            if (data.optString("format") == "kaspire-vault-recovery-pq-v1") {
+                vaultRecoveryDialog(raw, false, pending.first, pending.second)
+            } else {
+                check(data.optJSONObject("terms")?.optString("kind") == "deadManSwitch") { "Choose an encrypted Kaspire vault recovery file" }
+                resultFromCore(SecureCore.validateVaultRecord(raw), pending.second)
+            }
         } catch (e: Exception) { pending.second.error("VAULT_RECOVERY", e.message, null) }
     }
     private var restoreBackupSelector: AutoCompleteTextView? = null
@@ -274,7 +281,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "androidUpdateStatus" -> result.success(appUpdater.status(call.argument<String>("token") ?: error("Missing update token")))
                     "cancelAndroidUpdate" -> { appUpdater.cancel(call.argument<String>("token") ?: error("Missing update token")); result.success(null) }
                     "installAndroidUpdate" -> appUpdater.install(call.argument<String>("token") ?: error("Missing update token")) { stage, error ->
-                        if (error == null) result.success(stage) else result.error("UPDATE_ERROR", "Update verification or installation could not continue. Retry or use the official website.", null)
+                        if (error == null) result.success(stage) else result.error("UPDATE_ERROR", "Update verification or installation could not continue. Please retry.", null)
                     }
                     "verifyUpdateManifest" -> result.success(verifyUpdateManifest(
                         call.argument<String>("payload") ?: error("Missing update payload"),
@@ -381,7 +388,8 @@ class MainActivity : FlutterFragmentActivity() {
                         result,
                     )
                     "registerHdAddresses" -> {
-                        registerHdAddresses(call.argument<String>("addresses") ?: error("Missing addresses"))
+                        registerHdAddresses(call.argument<String>("addresses") ?: error("Missing addresses"),
+                            call.argument<Boolean>("allowRemoval") == true)
                         result.success(null)
                     }
                     "selectWallet" -> {
@@ -398,6 +406,7 @@ class MainActivity : FlutterFragmentActivity() {
                     "hasPin" -> result.success(hasPin())
                     "setInternalNexusUnlocked" -> {
                         internalNexusUnlocked = call.argument<Boolean>("enabled") == true
+                        if (!internalNexusUnlocked) { vaultOpeningEpoch++; vaultOpenings.clear() }
                         result.success(null)
                     }
                     "authorizeOperation", "authorizeKaspacomOperation" -> authorizeOperation(
@@ -505,12 +514,63 @@ class MainActivity : FlutterFragmentActivity() {
                         val request = call.argument<String>("request") ?: error("Missing request")
                         val reviewHash = call.argument<String>("reviewHash") ?: error("Missing review hash")
                         requireAuthorization(call, "signEvmTransaction", reviewHash)
-                        resultFromCore(
-                            withDecryptedSecret {
+                        val data = JSONObject(request)
+                        val journal = loadEvmProviderJournal()
+                        val binding = data.optJSONObject("providerBinding")
+                        if (binding != null) {
+                            check(binding.getString("key").matches(Regex("[0-9a-f]{64}")) &&
+                                binding.getString("digest").matches(Regex("[0-9a-f]{64}"))) { "Invalid dApp request binding" }
+                        }
+                        for (i in 0 until journal.length()) {
+                            val old = journal.getJSONObject(i)
+                            val prior = old.getJSONObject("request")
+                            check(binding == null || prior.optJSONObject("providerBinding")?.optString("key") != binding.getString("key")) {
+                                "This dApp request already has a saved signature. Recover the original transaction."
+                            }
+                            check(old.optBoolean("completed") || prior.getLong("chainId") != data.getLong("chainId") ||
+                                !prior.getString("from").equals(data.getString("from"), true)) {
+                                "A signed L2 payment is unresolved. Recover its original bytes before creating another payment."
+                            }
+                        }
+                        val signedRaw = withDecryptedSecret {
                                 SecureCore.signEvmTransaction(it, request, reviewHash)
-                            },
-                            result,
-                        )
+                            }
+                        val signed = parseCore(signedRaw)
+                        check(journal.length() < 2000) { "Saved L2 payment journal is full. Existing transactions were preserved." }
+                        if (binding == null) data.put("walletAddress", activeWalletAddress())
+                        journal.put(JSONObject().put("request", data).put("signed", signed).put("completed", false))
+                        saveEvmProviderJournal(journal) // EVERY payment is durable BEFORE bytes leave native code.
+                        result.success(signed.toString())
+                    }
+                    "loadEvmProviderJournal" -> result.success(loadEvmProviderJournal().toString())
+                    "authorizedEvmProviderPayment" -> {
+                        val hash = call.argument<String>("hash") ?: error("Missing hash")
+                        val saved = loadEvmProviderJournal()
+                        val row = (0 until saved.length()).map {
+                            saved.getJSONObject(it)
+                        }.find { it.getJSONObject("signed").getString("transactionHash").equals(hash, true) }
+                            ?: error("Saved L2 transaction not found")
+                        check(!row.optBoolean("completed")) { "This L2 payment already has a mined receipt" }
+                        val prepared = parseCore(SecureCore.prepareEvmTransaction(row.getJSONObject("request").toString()))
+                        val reviewHash = call.argument<String>("reviewHash") ?: error("Missing review hash")
+                        check(prepared.getString("reviewHash") == reviewHash) { "Saved payment differs from reviewed transaction" }
+                        requireAuthorization(call, "signEvmTransaction", reviewHash)
+                        // This path never signs: it releases only the immutable, previously saved bytes.
+                        result.success(row.getJSONObject("signed").toString())
+                    }
+                    "completeEvmProviderPayment" -> {
+                        val hash = call.argument<String>("hash") ?: error("Missing hash")
+                        val receipt = JSONObject(call.argument<String>("receipt") ?: error("Missing receipt"))
+                        check(receipt.getString("transactionHash").equals(hash, true) &&
+                            receipt.getString("blockHash").matches(Regex("0x[0-9a-fA-F]{64}")) &&
+                            receipt.getString("blockNumber").matches(Regex("0x[0-9a-fA-F]+")) &&
+                            receipt.getString("status").matches(Regex("0x0*[01]"))) { "Invalid exact L2 receipt" }
+                        val list = loadEvmProviderJournal()
+                        val row = (0 until list.length()).map { list.getJSONObject(it) }.find {
+                            it.getJSONObject("signed").getString("transactionHash").equals(hash, true)
+                        } ?: error("Saved L2 transaction not found")
+                        row.put("completed", true).put("receipt", receipt)
+                        saveEvmProviderJournal(list); result.success(null)
                     }
                     "prepareWyrmGenesis" -> {
                         val request = call.argument<String>("request") ?: error("Missing request")
@@ -520,6 +580,28 @@ class MainActivity : FlutterFragmentActivity() {
                             result,
                         )
                     }
+                    "protectVaultTerms" -> {
+                        val terms = JSONObject(call.argument<String>("terms") ?: error("Missing vault terms"))
+                        check(terms.getString("kind") == "timeLock" && !terms.has("openingHash")) { "Invalid protected vault request" }
+                        val id = activeWalletId() ?: error("No active wallet")
+                        check(controlsAddress(id, terms.getString("owner"))) { "Wallet does not own this vault" }
+                        val commitment = vaultOpenings.create(id, terms.getString("instance"))
+                        android.os.Handler(mainLooper).postDelayed({ vaultOpenings.forgetDraft(commitment) }, 600_001)
+                        terms.put("openingHash", commitment)
+                        parseCore(SecureCore.describeCovenantVault(terms.toString()))
+                        result.success(terms.toString())
+                    }
+                    "unlockVaultOpening" -> {
+                        val request = call.argument<String>("request") ?: error("Missing vault request")
+                        val review = parseCore(SecureCore.prepareCovenantVault(request))
+                        check(review.getString("reviewHash") == call.argument<String>("reviewHash")) { "Vault review changed" }
+                        check(review.getString("action") == "release") { "Only protected time locks need an opening key" }
+                        val record = review.getJSONObject("record")
+                        val file = loadVaultOpeningFiles().optString(record.getString("covenantId"))
+                        check(file.isNotEmpty()) { "Import this vault's encrypted opening file first. The wallet seed alone cannot open it." }
+                        vaultRecoveryDialog(file, false, call.argument<List<Int>>("dialogColors"), result, request, review.getString("reviewHash"))
+                    }
+                    "discardVaultOpening" -> { vaultOpenings.discard(call.argument<String>("openingToken")); result.success(null) }
                     "prepareCovenantVault" -> resultPreparedFromCore(
                         SecureCore.prepareCovenantVault(call.argument<String>("request") ?: error("Missing request")),
                         "signCovenantVault", result,
@@ -531,11 +613,20 @@ class MainActivity : FlutterFragmentActivity() {
                         val request = call.argument<String>("request") ?: error("Missing request")
                         val hash = call.argument<String>("reviewHash") ?: error("Missing review hash")
                         requireAuthorization(call, "signCovenantVault", hash)
-                        val sender = JSONObject(request).getString("sender")
+                        val data = JSONObject(request)
+                        val sender = data.getString("sender")
                         check(controlsAddress(activeWalletId() ?: error("No active wallet"), sender)) { "The active wallet does not control this vault action address" }
-                        resultFromCore(withDecryptedSecret(sender) {
-                            SecureCore.signCovenantVault(it, request, hash)
-                        }, result)
+                        val isProtected = data.getJSONObject("terms").has("openingHash")
+                        if (isProtected && data.getString("action") == "create") {
+                            val record = parseCore(SecureCore.prepareCovenantVault(request)).getJSONObject("record")
+                            check(loadVaultOpeningFiles().has(record.getString("covenantId"))) { "Save the mandatory encrypted opening file before funding this vault" }
+                        }
+                        if (isProtected && data.getString("action") == "release") {
+                            val opening = vaultOpenings.take(call.argument<String>("openingToken"), activeWalletId()!!, hash)
+                            try {
+                                resultFromCore(withDecryptedSecret(sender) { SecureCore.signProtectedVault(it, request, hash, opening) }, result)
+                            } finally { opening.fill(0) }
+                        } else resultFromCore(withDecryptedSecret(sender) { SecureCore.signCovenantVault(it, request, hash) }, result)
                     }
                     "validateVaultRecord" -> resultFromCore(
                         SecureCore.validateVaultRecord(call.argument<String>("record") ?: error("Missing vault")), result,
@@ -545,10 +636,13 @@ class MainActivity : FlutterFragmentActivity() {
                         saveCovenantVaults(call.argument<String>("catalog") ?: error("Missing catalog"))
                         result.success(null)
                     }
-                    "exportVaultRecovery" -> vaultRecoveryDialog(
-                        parseCore(SecureCore.validateVaultRecord(call.argument<String>("record") ?: error("Missing vault"))).toString(),
-                        true, call.argument<List<Int>>("dialogColors"), result,
-                    )
+                    "exportVaultRecovery" -> {
+                        val record = parseCore(SecureCore.validateVaultRecord(call.argument<String>("record") ?: error("Missing vault")))
+                        val file = loadVaultOpeningFiles().optString(record.getString("covenantId"))
+                        if (file.isNotEmpty()) result.success(saveVaultFile(record, file))
+                        else if (record.getJSONObject("terms").getString("kind") == "deadManSwitch") result.success(saveVaultFile(record, record.toString()))
+                        else vaultRecoveryDialog(record.toString(), true, call.argument<List<Int>>("dialogColors"), result)
+                    }
                     "importVaultRecovery" -> {
                         check(pendingVaultImport == null) { "Recovery picker is already open" }
                         pendingVaultImport = Pair(call.argument<List<Int>>("dialogColors"), result)
@@ -936,6 +1030,8 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onStop() {
         internalNexusUnlocked = false
+        vaultOpeningEpoch++
+        vaultOpenings.clear()
         // Some phones launch the installed Tangem application when its card is
         // presented, even while Kaspire has requested Reader Mode. Do not turn
         // that transient focus loss into UserCancelled: preserve the Tangem
@@ -1295,6 +1391,9 @@ class MainActivity : FlutterFragmentActivity() {
         view.confirm.setOnClickListener {
             try {
                 val passphrase = selectedPassphrase(view)
+                check(passphrase.all { it.code <= 127 }) {
+                    "New wallets require an ASCII BIP-39 passphrase. Existing Unicode wallets can still be imported unchanged."
+                }
                 clearRecoveryView(view)
                 view.dialog.dismiss()
                 showCreationVerification(mnemonic, passphrase, result)
@@ -1770,20 +1869,27 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun exportPrivateKeys(address: String, result: MethodChannel.Result) {
-        val keys = withDecryptedSecret(address) { secret ->
-            Pair(
-                parseCore(SecureCore.exportPrivateKey(secret.copyOf())).getString("privateKey"),
-                parseCore(SecureCore.exportEvmPrivateKey(secret)).getString("privateKey"),
-            )
-        }
-        val kaspa = keys.first
-        val evm = keys.second
-        showPrivateKeys(kaspa, evm, result)
+        val owner = activeWalletId() ?: error("No active signing wallet")
+        check(controlsAddress(owner, address)) { "The selected wallet does not control this address" }
+        val keys = WalletKeyExportPolicy.build(address,
+            selectedKaspaKey = { selected -> withDecryptedSecret(selected) { parseCore(SecureCore.exportPrivateKey(it)).getString("privateKey") } },
+            rootEvmKeyAndAddress = { withDecryptedSecret { secret ->
+                Pair(parseCore(SecureCore.exportEvmPrivateKey(secret.copyOf())).getString("privateKey"),
+                    parseCore(SecureCore.deriveEvmAddress(secret)).getString("address"))
+            } },
+            evmAddressFromKey = { key ->
+                val secret = "private:$key".toByteArray(Charsets.UTF_8)
+                try { parseCore(SecureCore.deriveEvmAddress(secret)).getString("address") } finally { secret.fill(0) }
+            },
+        )
+        check(activeWalletId() == owner) { "The selected wallet changed before export" }
+        showPrivateKeys(keys.kaspa, keys.evm, keys.evmAddress, result)
     }
 
     private fun showPrivateKeys(
         kaspa: String,
         evm: String,
+        evmAddress: String,
         result: MethodChannel.Result,
     ) {
         fun keyRow(label: String, value: String): View = LinearLayout(this).apply {
@@ -1829,6 +1935,10 @@ class MainActivity : FlutterFragmentActivity() {
             })
             addView(keyRow("Kaspa private key", kaspa))
             addView(keyRow("EVM private key · Kasplex & Igra", evm))
+            addView(TextView(this@MainActivity).apply {
+                text = "Layer 2 address: $evmAddress\nKasplex and Igra use this wallet's existing root L2 account, even when a Kaspa HD subwallet is selected."
+                textSize = 13f
+            })
         }
         AlertDialog.Builder(this)
             .setTitle("Wallet private keys")
@@ -2096,7 +2206,11 @@ class MainActivity : FlutterFragmentActivity() {
                         put("address", activeWalletAddress())
                         put("addresses", hdAddresses(walletId))
                         put("covenantVaults", loadCovenantVaults())
+                        put("vaultOpeningFiles", loadVaultOpeningFiles())
+                        put("passphraseEncoding", "legacy-utf8-v1")
+                        put("evmProvider", loadEvmProviderJournal())
                         put("hiddenKas", hiddenKasStore.load())
+                        loadPwaRecovery()?.let { put("pwaRecovery", it) }
                         put("createdAt", System.currentTimeMillis())
                     }.toString().toByteArray(Charsets.UTF_8)
                     val encrypted = try { cipher.doFinal(plaintext) } finally { plaintext.fill(0) }
@@ -2112,6 +2226,9 @@ class MainActivity : FlutterFragmentActivity() {
                         put("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
                     }.toString()
                     key.fill(0); salt.fill(0); encrypted.fill(0)
+                    check(backup.toByteArray(Charsets.UTF_8).size <= 8 * 1024 * 1024) {
+                        "Backup exceeds its safe restore limit. Existing wallet and recovery data were preserved."
+                    }
                     val address = activeWalletAddress() ?: error("No active signing wallet")
                     val safeAddress = address.replace(Regex("[^A-Za-z0-9_-]"), "_")
                     val fileName = "Kaspire-Backup_${LocalDate.now()}_${safeAddress}.json"
@@ -2329,6 +2446,9 @@ class MainActivity : FlutterFragmentActivity() {
                         key.fill(0); salt.fill(0); iv.fill(0); encrypted.fill(0)
                     }
                     val decoded = try { JSONObject(plaintext.toString(Charsets.UTF_8)) } finally { plaintext.fill(0) }
+                    check(!decoded.has("passphraseEncoding") || decoded.getString("passphraseEncoding") == "legacy-utf8-v1") {
+                        "Unsupported passphrase derivation mode. Existing wallets were not changed."
+                    }
                     val secret = decoded.getString("secret")
                     val material = if (secret.startsWith("private:")) {
                         parseCore(SecureCore.importPrivateKey(secret.removePrefix("private:")))
@@ -2338,18 +2458,92 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     val address = material.getString("address")
                     check(address == decoded.getString("address")) { "Backup address verification failed" }
+                    for (name in listOf("addresses", "covenantVaults", "evmProvider")) {
+                        check(!decoded.has(name) || decoded.optJSONArray(name) != null) { "Invalid $name recovery catalogue" }
+                    }
+                    for (name in listOf("hiddenKas", "pwaRecovery", "vaultOpeningFiles")) {
+                        check(!decoded.has(name) || decoded.optJSONObject(name) != null) { "Invalid $name recovery envelope" }
+                    }
                     decoded.optJSONArray("covenantVaults")?.let { validateCovenantCatalog(it) }
+                    decoded.optJSONArray("evmProvider")?.let { validateEvmProviderJournal(it) }
                     decoded.optJSONObject("hiddenKas")?.let { hiddenKasStore.validate(it) }
-                    storeWallet(secret, address)
-                    decoded.optJSONArray("addresses")?.let { registerHdAddresses(it.toString()) }
-                    decoded.optJSONObject("hiddenKas")?.let { hiddenKasStore.restore(it) }
-                    decoded.optJSONArray("covenantVaults")?.let { restored ->
-                        val merged = loadCovenantVaults()
-                        val known = (0 until merged.length()).map { merged.getJSONObject(it).getJSONObject("record").getString("covenantId") }.toSet()
-                        for (i in 0 until restored.length()) {
-                            if (!known.contains(restored.getJSONObject(i).getJSONObject("record").getString("covenantId"))) merged.put(restored.getJSONObject(i))
+                    // Check recovery conflicts against the destination wallet BEFORE changing
+                    // the active account or any stored wallet material.
+                    val targetId = walletIds().firstOrNull {
+                        preferences().getString(walletKey(it, "address"), null) == address
+                    }
+                    val restoredOpeningFiles = decoded.optJSONObject("vaultOpeningFiles")?.let { incoming ->
+                        validateVaultOpeningFiles(incoming)
+                        val existing = if (targetId == null) JSONObject() else JSONObject(preferences().getString(walletKey(targetId, "vault_opening_files"), "{}")!!)
+                        for (cid in incoming.keys()) {
+                            check(!existing.has(cid) || existing.getString(cid) == incoming.getString(cid)) { "Conflicting encrypted opening files. Keep both backups." }
+                            existing.put(cid, incoming.getString(cid))
                         }
-                        saveCovenantVaults(merged.toString())
+                        validateVaultOpeningFiles(existing); existing
+                    }
+                    // Older PWAs kept normal L2 signatures only in their raw or
+                    // compressed recovery envelope. Import those into the SAME
+                    // native guard/recovery journal, without signing/submitting.
+                    val legacyPwaEvm = decoded.optJSONObject("pwaRecovery")?.let { envelope ->
+                        val bytes = secret.toByteArray(Charsets.UTF_8)
+                        val from = try { parseCore(SecureCore.deriveEvmAddress(bytes)).getString("address") }
+                            finally { bytes.fill(0) }
+                        extractPwaEvmRecovery(envelope, address, from)
+                    }
+                    val incomingEvm = decoded.optJSONArray("evmProvider") ?: JSONArray()
+                    val hasEvm = decoded.has("evmProvider") || legacyPwaEvm != null
+                    val restoredEvm = if (hasEvm) {
+                        mergeEvmRecovery(listOf(if (targetId == null) JSONArray() else loadEvmProviderJournal(targetId),
+                            incomingEvm, legacyPwaEvm ?: JSONArray()))
+                    } else null
+                    val restoredVaults = decoded.optJSONArray("covenantVaults")?.let { incoming ->
+                        val merged = if (targetId == null) JSONArray() else loadCovenantVaults(targetId)
+                        for (i in 0 until incoming.length()) {
+                            val row = incoming.getJSONObject(i)
+                            val identity = row.getJSONObject("record").getString("covenantId")
+                            val old = (0 until merged.length()).map { merged.getJSONObject(it) }.find {
+                                it.getJSONObject("record").getString("covenantId") == identity
+                            }
+                            check(old == null || old.toString() == row.toString()) { "Conflicting covenant vault recovery. Keep both backups." }
+                            if (old == null) merged.put(row)
+                        }
+                        validateCovenantCatalog(merged)
+                        check(merged.toString().length <= 4 * 1024 * 1024) { "Vault journal too large" }
+                        merged
+                    }
+                    val restoredHd = decoded.optJSONArray("addresses")?.let { rows ->
+                        val secretBytes = secret.toByteArray(Charsets.UTF_8)
+                        try {
+                            verifiedHdCatalogue(rows.toString(), secretBytes,
+                                targetId?.let { preferences().getString(walletKey(it, "addresses"), null) })
+                        } finally { secretBytes.fill(0) }
+                    }
+                    val restoredHidden = decoded.optJSONObject("hiddenKas")?.let { incoming ->
+                        hiddenKasStore.prepareRestore(incoming, targetId) { pending ->
+                            val bytes = secret.toByteArray(Charsets.UTF_8)
+                            try { parseCore(SecureCore.verifySavedHiddenKas(bytes, pending.toString())) }
+                            finally { bytes.fill(0) }
+                        }
+                    }
+                    val restoredPwa = decoded.optJSONObject("pwaRecovery")?.let { incoming ->
+                        val old = targetId?.let { loadPwaRecovery(it) }
+                        check(old == null || canonicalJson(old) == canonicalJson(incoming)) {
+                            "Conflicting PWA recovery journals. Keep both backups; existing data was preserved."
+                        }
+                        check(incoming.toString().toByteArray(Charsets.UTF_8).size <= 8 * 1024 * 1024) { "PWA recovery journal too large" }
+                        incoming
+                    }
+                    check(!decoded.has("pwaRecovery") || restoredPwa != null) { "Invalid PWA recovery envelope" }
+                    // Every validation, merge and encryption completes BEFORE a
+                    // single preferences commit. No later recovery writes exist.
+                    storeWallet(secret, address, restoredHd) { id ->
+                        buildMap {
+                            restoredHidden?.let { put("wallet.$id.kip22_kas", hiddenKasStore.encryptedForRestore(it, id)) }
+                            restoredEvm?.let { put(walletKey(id, "evm_provider_v1"), encryptedRecovery(it.toString(), "kaspire-evm-provider", id, 4 * 1024 * 1024)) }
+                            restoredVaults?.let { put(walletKey(id, "covenant_vaults"), encryptedRecovery(it.toString(), "kaspire-covenant-vaults", id, 4 * 1024 * 1024)) }
+                            restoredOpeningFiles?.let { put(walletKey(id, "vault_opening_files"), it.toString()) }
+                            restoredPwa?.let { put(walletKey(id, "pwa_recovery_v1"), encryptedRecovery(it.toString(), "kaspire-pwa-recovery", id, 8 * 1024 * 1024)) }
+                        }
                     }
                     clearRestorePickerState()
                     backupInput.text.clear(); password.text.clear(); dialog.dismiss()
@@ -2374,10 +2568,155 @@ class MainActivity : FlutterFragmentActivity() {
         result.success(json.toString())
     }
 
+    private fun canonicalJson(value: Any?): String = when (value) {
+        is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",", "{", "}") { JSONObject.quote(it) + ":" + canonicalJson(value.get(it)) }
+        is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { canonicalJson(value.get(it)) }
+        is String -> JSONObject.quote(value)
+        null, JSONObject.NULL -> "null"
+        else -> value.toString()
+    }
+
+    private fun extractPwaEvmRecovery(envelope: JSONObject, owner: String, from: String): JSONArray {
+        val plain = PwaRecoveryCodec.decode(if (envelope.has("encoding")) envelope.getString("encoding") else null,
+            if (envelope.has("data")) envelope.getString("data") else null, envelope.toString())
+        val payload = JSONObject(plain)
+        val signed = payload.getJSONObject("signed")
+        val records = payload.getJSONObject("records")
+        val payments = mutableMapOf<String, JSONObject>()
+        for (name in records.keys().asSequence()) {
+            if (!name.startsWith("payment.igra.") && !name.startsWith("payment.kasplex.")) continue
+            val payment = JSONObject(records.getString(name))
+            if (payment.optString("type") == "evm" && payment.optBoolean("completed") && payment.has("receipt")) {
+                payments[payment.getJSONObject("signed").getString("transactionHash").lowercase()] = payment
+            }
+        }
+        val result = JSONArray()
+        for (name in signed.keys().asSequence()) {
+            val entry = signed.getJSONObject(name)
+            if (entry.optString("operation") != "signEvmTransaction" || entry.optString("walletAddress") != owner) continue
+            val request = JSONObject(entry.getString("request"))
+            check(request.getString("from").equals(from, true)) { "PWA L2 recovery sender differs from the restored wallet" }
+            val transaction = entry.getJSONObject("result")
+            val hash = transaction.getString("transactionHash")
+            val cacheKey = "evm.provider." + hash.removePrefix("0x")
+            val cached = if (records.has(cacheKey)) JSONObject(records.getString(cacheKey)) else null
+            val state = if (cached?.has("receipt") == true) cached else payments[hash.lowercase()]
+            val row = JSONObject().put("request", request).put("signed", transaction).put("completed", false)
+            state?.optJSONObject("receipt")?.let { receipt ->
+                val status = if (receipt.getString("status").matches(Regex("0x0*1"))) "confirmed" else "reverted"
+                check(state.optString("status", state.optString("stage")) == status) { "PWA L2 receipt state differs" }
+                row.put("completed", true).put("receipt", receipt)
+            }
+            check(result.length() < 2000) { "PWA L2 recovery journal too large" }
+            result.put(row)
+        }
+        validateEvmProviderJournal(result)
+        return result
+    }
+
+    private fun mergeEvmRecovery(sources: List<JSONArray>): JSONArray {
+        val rows = sources.map { source ->
+            validateEvmProviderJournal(source)
+            (0 until source.length()).map { index ->
+                val row = source.getJSONObject(index)
+                EvmRecoveryRecord(evmRecoveryIdentity(row), canonicalJson(row.getJSONObject("request")),
+                    canonicalJson(row.getJSONObject("signed")), row.getBoolean("completed"),
+                    row.optJSONObject("receipt")?.let { canonicalJson(it) }, row.toString())
+            }
+        }
+        return JSONArray().also { out ->
+            for (row in EvmRecoveryMerge.merge(rows)) out.put(JSONObject(row.encoded))
+            validateEvmProviderJournal(out)
+        }
+    }
+
+    // Opaque cross-platform recovery is never executed by Android. Preserve it
+    // encrypted and losslessly re-export it; conflicting snapshots fail closed.
+    private fun loadPwaRecovery(walletId: String? = activeWalletId()): JSONObject? {
+        val id = walletId ?: error("No active wallet")
+        val raw = preferences().getString(walletKey(id, "pwa_recovery_v1"), null) ?: return null
+        val box = JSONObject(raw)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, ensureVaultKey(), GCMParameterSpec(128, Base64.decode(box.getString("iv"), Base64.NO_WRAP)))
+        cipher.updateAAD("kaspire-pwa-recovery:$id".toByteArray(Charsets.UTF_8))
+        val plain = cipher.doFinal(Base64.decode(box.getString("ciphertext"), Base64.NO_WRAP))
+        return try { JSONObject(plain.toString(Charsets.UTF_8)) } finally { plain.fill(0) }
+    }
+
+    private fun encryptedRecovery(raw: String, aad: String, id: String, limit: Int): String {
+        val plain = raw.toByteArray(Charsets.UTF_8)
+        try {
+            check(plain.size <= limit) { "Recovery journal too large. Existing data was preserved." }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, ensureVaultKey())
+            cipher.updateAAD("$aad:$id".toByteArray(Charsets.UTF_8))
+            val encrypted = cipher.doFinal(plain)
+            return try { JSONObject().put("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .put("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP)).toString() }
+            finally { encrypted.fill(0) }
+        } finally { plain.fill(0) }
+    }
+
     // Additive encrypted metadata journal. A missing network response must never
     // erase a vault or a signed-but-not-yet-confirmed transaction.
-    private fun loadCovenantVaults(): JSONArray {
+    private fun loadEvmProviderJournal(walletId: String? = activeWalletId()): JSONArray {
+        val id = walletId ?: error("No active wallet")
+        val raw = preferences().getString(walletKey(id, "evm_provider_v1"), null) ?: return JSONArray()
+        val box = JSONObject(raw)
+        val iv = Base64.decode(box.getString("iv"), Base64.NO_WRAP)
+        val encrypted = Base64.decode(box.getString("ciphertext"), Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, ensureVaultKey(), GCMParameterSpec(128, iv))
+        cipher.updateAAD("kaspire-evm-provider:$id".toByteArray(Charsets.UTF_8))
+        val plain = try { cipher.doFinal(encrypted) } finally { iv.fill(0); encrypted.fill(0) }
+        return try { JSONArray(plain.toString(Charsets.UTF_8)) } finally { plain.fill(0) }
+    }
+
+    private fun saveEvmProviderJournal(list: JSONArray) {
+        validateEvmProviderJournal(list)
         val id = activeWalletId() ?: error("No active wallet")
+        val plain = list.toString().toByteArray(Charsets.UTF_8)
+        check(plain.size <= 4 * 1024 * 1024 && list.length() <= 2000) { "L2 recovery journal is full. Existing data was preserved." }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, ensureVaultKey())
+        cipher.updateAAD("kaspire-evm-provider:$id".toByteArray(Charsets.UTF_8))
+        val encrypted = try { cipher.doFinal(plain) } finally { plain.fill(0) }
+        val box = JSONObject().put("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .put("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+        try { check(preferences().edit().putString(walletKey(id, "evm_provider_v1"), box.toString()).commit()) { "Could not save the exact signed L2 transaction. Nothing was submitted." } }
+        finally { encrypted.fill(0) }
+    }
+
+    private fun evmRecoveryIdentity(row: JSONObject): String =
+        row.getJSONObject("request").optJSONObject("providerBinding")?.let { "provider:" + it.getString("key") }
+            ?: ("wallet:" + row.getJSONObject("signed").getString("transactionHash").lowercase())
+
+    private fun validateEvmProviderJournal(list: JSONArray) {
+        check(list.length() <= 2000 && list.toString().toByteArray(Charsets.UTF_8).size <= 4 * 1024 * 1024) { "L2 recovery journal exceeds its safe limit" }
+        val ids = mutableSetOf<String>()
+        for (i in 0 until list.length()) {
+            val row = list.getJSONObject(i)
+            val request = row.getJSONObject("request")
+            val binding = request.optJSONObject("providerBinding")
+            check(!request.has("providerBinding") || binding != null) { "Invalid dApp request binding" }
+            check((binding == null || binding.getString("key").matches(Regex("[0-9a-f]{64}")) && binding.getString("digest").matches(Regex("[0-9a-f]{64}"))) &&
+                ids.add(evmRecoveryIdentity(row)) && request.getLong("chainId") in setOf(38833L, 202555L) &&
+                request.getString("from").matches(Regex("0x[0-9a-fA-F]{40}")) &&
+                row.get("completed") is Boolean &&
+                row.getJSONObject("signed").getString("transactionHash").matches(Regex("0x[0-9a-fA-F]{64}")) &&
+                row.getJSONObject("signed").getString("rawTransaction").matches(Regex("0x[0-9a-fA-F]+"))) { "Invalid L2 recovery record" }
+            if (row.getBoolean("completed")) {
+                val receipt = row.getJSONObject("receipt")
+                check(receipt.getString("transactionHash").equals(row.getJSONObject("signed").getString("transactionHash"), true) &&
+                    receipt.getString("blockHash").matches(Regex("0x[0-9a-fA-F]{64}")) &&
+                    receipt.getString("blockNumber").matches(Regex("0x[0-9a-fA-F]+")) &&
+                    receipt.getString("status").matches(Regex("0x0*[01]"))) { "Invalid saved L2 receipt" }
+            }
+        }
+    }
+
+    private fun loadCovenantVaults(walletId: String? = activeWalletId()): JSONArray {
+        val id = walletId ?: error("No active wallet")
         val raw = preferences().getString(walletKey(id, "covenant_vaults"), null) ?: return JSONArray()
         val box = JSONObject(raw)
         val encrypted = Base64.decode(box.getString("ciphertext"), Base64.NO_WRAP)
@@ -2425,8 +2764,54 @@ class MainActivity : FlutterFragmentActivity() {
         finally { encrypted.fill(0) }
     }
 
-    private fun vaultRecoveryDialog(data: String, seal: Boolean, colors: List<Int>?, result: MethodChannel.Result) {
+    private fun validateVaultOpeningFiles(files: JSONObject) {
+        check(files.length() <= 2000 && files.toString().length <= 8 * 1024 * 1024) { "Encrypted opening files are too large" }
+        for (cid in files.keys()) {
+            check(cid.matches(Regex("[0-9a-f]{64}"))) { "Invalid opening file identity" }
+            val raw = files.getString(cid)
+            check(raw.length <= 512 * 1024) { "Encrypted opening file too large" }
+            val box = JSONObject(raw)
+            check(box.getString("format") == "kaspire-vault-recovery-pq-v1" &&
+                box.keys().asSequence().toSet() == setOf("format", "salt", "nonce", "kemCiphertext", "ciphertext", "signature")) { "Invalid encrypted opening file" }
+            for ((field, length) in listOf("salt" to 64, "nonce" to 48, "kemCiphertext" to 3136, "signature" to 9254)) {
+                check(box.get(field) is String && box.getString(field).length == length && box.getString(field).matches(Regex("[0-9a-f]+"))) { "Invalid encrypted opening file field" }
+            }
+            val cipher = box.getString("ciphertext")
+            check(cipher.length in 32..262176 && cipher.length % 2 == 0 && cipher.matches(Regex("[0-9a-f]+"))) { "Invalid encrypted opening ciphertext" }
+        }
+    }
+    private fun loadVaultOpeningFiles(): JSONObject {
+        val id = activeWalletId() ?: error("No active wallet")
+        return JSONObject(preferences().getString(walletKey(id, "vault_opening_files"), "{}")!!).also { validateVaultOpeningFiles(it) }
+    }
+    private fun cacheVaultOpeningFile(record: JSONObject, file: String) {
+        val id = activeWalletId() ?: error("No active wallet")
+        val files = loadVaultOpeningFiles()
+        val cid = record.getString("covenantId")
+        // Only reached after native capsule validation or creating a sealed
+        // capsule from our random draft. A verified external backup can repair
+        // a corrupt cache (or replace an envelope for the SAME immutable key).
+        val catalog = loadCovenantVaults()
+        for (i in 0 until catalog.length()) {
+            val known = catalog.getJSONObject(i).getJSONObject("record")
+            if (known.getString("covenantId") == cid) {
+                for (field in listOf("vaultAddress", "redeemScript", "scriptPublicKey", "templateHash", "protocol")) {
+                    check(known.getString(field) == record.getString(field)) { "Opening file differs from the saved covenant. Existing file was preserved." }
+                }
+            }
+        }
+        files.put(cid, file); validateVaultOpeningFiles(files)
+        check(preferences().edit().putString(walletKey(id, "vault_opening_files"), files.toString()).commit()) { "Could not save the encrypted opening file. Do not fund this vault." }
+    }
+    private fun saveVaultFile(record: JSONObject, file: String): String {
+        val fileName = "Kaspire-Vault_${record.getString("covenantId").take(16)}_${System.currentTimeMillis()}.json"
+        val uri = saveBackup(fileName, file, "Download/Kaspire-Vault-Recovery/")
+        check(readBackup(uri) == file) { "Saved file verification failed. Do not fund the vault." }
+        return "Downloads/Kaspire-Vault-Recovery/$fileName"
+    }
+    private fun vaultRecoveryDialog(data: String, seal: Boolean, colors: List<Int>?, result: MethodChannel.Result, openingRequest: String? = null, openingReviewHash: String? = null) {
         val walletId = activeWalletId() ?: error("No active wallet")
+        val epoch = vaultOpeningEpoch
         val foreground = colors?.getOrNull(1) ?: Color.WHITE
         val first = passwordField("Recovery password (at least 12 characters)")
         val second = passwordField("Confirm recovery password")
@@ -2435,18 +2820,20 @@ class MainActivity : FlutterFragmentActivity() {
             orientation = LinearLayout.VERTICAL; setPadding(36, 16, 36, 16)
             setBackgroundColor(colors?.getOrNull(0) ?: Color.rgb(16, 30, 29))
             addView(TextView(this@MainActivity).apply {
-                text = if (seal) "Encrypt public vault recovery data with Argon2id, XChaCha20-Poly1305, ML-KEM-1024 and ML-DSA-87. This post-quantum protection scheme is experimental and not independently audited. Use a strong password. No seed or private key is included. Keep this file and password safe; both are required to recover its data. Your wallet still authorizes vault transactions; their signatures are unchanged."
-                    else "Enter the recovery file password. Importing vault data does not unlock funds or change the owner or beneficiary."
+                text = if (seal && JSONObject(data).getJSONObject("terms").has("openingHash")) "This file contains the random opening key REQUIRED by the time-lock covenant. It is encrypted with Argon2id, XChaCha20-Poly1305, ML-KEM-1024 and ML-DSA-87. Keep an external backup and its strong password. Losing either permanently prevents opening; the wallet seed is NOT enough. Kaspire stores only the encrypted file. This protection is experimental, not independently audited."
+                    else if (seal) "Encrypt public vault recovery metadata. No seed or wallet private key is included. Existing vault rules remain unchanged."
+                    else if (openingRequest != null) "Enter this vault's opening-file password. The file is decrypted only inside native code for this exact reviewed opening. The covenant still requires the correct wallet signature and unlock time."
+                    else "Enter the recovery file password. Importing an opening file stores only its encrypted bytes; opening funds still requires a separate review and password."
                 setTextColor(foreground)
             })
             first.setTextColor(foreground); first.setHintTextColor(foreground); addView(first)
             if (seal) { second.setTextColor(foreground); second.setHintTextColor(foreground); addView(second) }
             addView(errorText)
         }
-        val dialog = AlertDialog.Builder(this).setTitle(if (seal) "Export vault recovery" else "Import vault recovery")
+        val dialog = AlertDialog.Builder(this).setTitle(if (openingRequest != null) "Opening-file password" else if (seal) "Export vault recovery" else "Import vault recovery")
             .setView(ScrollView(this).apply { addView(content) })
             .setNegativeButton("Cancel") { _, _ -> first.text.clear(); second.text.clear(); result.success(null) }
-            .setPositiveButton(if (seal) "Encrypt & save" else "Import", null).setCancelable(false).create()
+            .setPositiveButton(if (openingRequest != null) "Unlock for this opening" else if (seal) "Encrypt & save" else "Import", null).setCancelable(false).create()
         dialog.setOnShowListener {
             dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             if (colors?.size == 3) {
@@ -2481,19 +2868,46 @@ class MainActivity : FlutterFragmentActivity() {
                 errorText.text = "Processing encrypted recovery file…"
                 Thread {
                     try {
-                        val value = parseCore(SecureCore.vaultRecovery(bytes, data, seal)).getString("data")
-                        if (!seal) parseCore(SecureCore.validateVaultRecord(value))
+                        var source = data
+                        var draft: ByteArray? = null
+                        if (seal && JSONObject(data).getJSONObject("terms").has("openingHash")) {
+                            val record = JSONObject(data); val terms = record.getJSONObject("terms")
+                            draft = vaultOpenings.draft(walletId, terms.getString("instance"), terms.getString("openingHash"))
+                            source = JSONObject().put("record", record).put("openingSecret", draft.joinToString("") { "%02x".format(it) }).toString()
+                        }
+                        val value = try { parseCore(SecureCore.vaultRecovery(bytes, source, seal)).getString("data") } finally { draft?.fill(0) }
+                        val decoded = if (seal) null else JSONObject(value)
+                        val record = if (seal) JSONObject(data) else decoded!!.optJSONObject("record") ?: decoded!!
+                        parseCore(SecureCore.validateVaultRecord(record.toString()))
+                        var opening: ByteArray? = null
+                        if (openingRequest != null) {
+                            val expected = parseCore(SecureCore.prepareCovenantVault(openingRequest)).getJSONObject("record")
+                            check(record.getString("covenantId") == expected.getString("covenantId") && record.getString("scriptPublicKey") == expected.getString("scriptPublicKey") && record.getJSONObject("terms").getString("openingHash") == expected.getJSONObject("terms").getString("openingHash")) { "This is not the opening file for the reviewed vault" }
+                            val raw = decoded!!.getString("openingSecret")
+                            check(raw.matches(Regex("[0-9a-f]{64}"))) { "Invalid opening key" }
+                            opening = ByteArray(32) { raw.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+                        }
                         runOnUiThread {
                             try {
-                                check(activeWalletId() == walletId) { "Wallet changed; try again" }
+                                check(activeWalletId() == walletId && epoch == vaultOpeningEpoch) { "Wallet/background state changed; try again" }
                                 val answer = if (seal) {
-                                    val record = JSONObject(data)
-                                    val fileName = "Kaspire-Vault_${record.getString("covenantId").take(16)}_${System.currentTimeMillis()}.json"
-                                    saveBackup(fileName, value, "Download/Kaspire-Vault-Recovery/")
-                                    "Downloads/Kaspire-Vault-Recovery/$fileName"
-                                } else value
+                                    val path = saveVaultFile(record, value)
+                                    if (record.getJSONObject("terms").has("openingHash")) {
+                                        cacheVaultOpeningFile(record, value)
+                                        vaultOpenings.forgetDraft(record.getJSONObject("terms").getString("openingHash"))
+                                    }
+                                    path
+                                } else if (openingRequest != null) {
+                                    val token = vaultOpenings.grant(walletId, openingReviewHash!!, opening!!)
+                                    android.os.Handler(mainLooper).postDelayed({ vaultOpenings.discard(token) }, 60_001)
+                                    token
+                                } else {
+                                    if (record.getJSONObject("terms").has("openingHash")) cacheVaultOpeningFile(record, data)
+                                    record.toString()
+                                }
                                 dialog.dismiss(); result.success(answer)
                             } catch (e: Exception) { dialog.dismiss(); result.error("VAULT_RECOVERY", e.message, null) }
+                            finally { opening?.fill(0) }
                         }
                     } catch (e: Exception) {
                         runOnUiThread { errorText.text = e.message ?: "Recovery failed"
@@ -2556,7 +2970,9 @@ class MainActivity : FlutterFragmentActivity() {
                 "${json.getString("network")} · Chain ${json.getLong("chainId")}\n" +
                     "Recipient ${json.getString("recipient")}\n" +
                     "${json.getString("displayAmount")} ${json.getString("tokenSymbol")} · " +
-                    "Gas limit ${json.getLong("gasLimit")}"
+                    "Gas limit ${json.getLong("gasLimit")}\n" +
+                    "Contract data ${json.getString("data")}\n" +
+                    "Signing payload ${json.getString("unsignedTransactionHash")}"
             "signWyrmGenesis" ->
                 "Covenant Wyrm genesis #${json.getInt("serial")}\n" +
                     "Element ${json.getInt("element")}\n" +
@@ -2835,7 +3251,8 @@ class MainActivity : FlutterFragmentActivity() {
         preferences().edit().putString(walletKey(id, "name"), name).commit()
     }
 
-    private fun storeWallet(secret: String, address: String) {
+    private fun storeWallet(secret: String, address: String, restoredHd: String? = null,
+                            restoredRecords: (String) -> Map<String, String> = { emptyMap() }) {
         val prefs = preferences()
         val ids = walletIds()
         val existing = ids.firstOrNull { id -> prefs.getString(walletKey(id, "address"), null) == address }
@@ -2844,25 +3261,30 @@ class MainActivity : FlutterFragmentActivity() {
         cipher.init(Cipher.ENCRYPT_MODE, ensureVaultKey())
         val plaintext = secret.toByteArray(Charsets.UTF_8)
         val encrypted = try { cipher.doFinal(plaintext) } finally { plaintext.fill(0) }
-        val committed = prefs.edit()
-            .putString(walletKey(id, "ciphertext"), Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .putString(walletKey(id, "iv"), Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .putString(walletKey(id, "address"), address)
-            .putString(walletKey(id, "name"), prefs.getString(walletKey(id, "name"), "Wallet ${ids.indexOf(id) + 1}"))
-            .putString(walletKey(id, "kind"), if (secret.startsWith("private:")) "private-key" else "mnemonic")
-            .putString(walletKey(id, "addresses"), JSONArray().put(JSONObject().apply {
+        val wallet = linkedMapOf(
+            walletKey(id, "ciphertext") to Base64.encodeToString(encrypted, Base64.NO_WRAP),
+            walletKey(id, "iv") to Base64.encodeToString(cipher.iv, Base64.NO_WRAP),
+            walletKey(id, "address") to address,
+            walletKey(id, "name") to (prefs.getString(walletKey(id, "name"), "Wallet ${ids.indexOf(id) + 1}")!!),
+            walletKey(id, "kind") to (if (secret.startsWith("private:")) "private-key" else "mnemonic"),
+            walletKey(id, "addresses") to (restoredHd ?: prefs.getString(walletKey(id, "addresses"), null) ?: JSONArray().put(JSONObject().apply {
                 put("address", address)
                 put("derivationPath", if (secret.startsWith("private:")) "private-key" else "m/44'/111111'/0'/0/0")
                 put("coinType", 111111)
                 put("account", 0)
                 put("change", 0)
                 put("index", 0)
-            }).toString())
-            .putString(activeWalletIdKey, id)
-            .putString(walletIdsKey, JSONArray(ids).toString())
-            .commit()
-        encrypted.fill(0)
-        check(committed) { "Android rejected the encrypted wallet write" }
+            }).toString()),
+            activeWalletIdKey to id,
+            walletIdsKey to JSONArray(ids).toString(),
+        )
+        try {
+            WalletRestoreWrite.commit(wallet, { restoredRecords(id) }) { staged ->
+                val editor = prefs.edit()
+                for ((name, value) in staged) editor.putString(name, value)
+                editor.commit()
+            }
+        } finally { encrypted.fill(0) }
         check(walletIds().contains(id)) { "Encrypted wallet registration was not persisted" }
         check(prefs.getString(walletKey(id, "address"), null) == address) {
             "Stored wallet address verification failed"
@@ -2914,13 +3336,11 @@ class MainActivity : FlutterFragmentActivity() {
     private fun decryptedSecretForExplicitUse(address: String? = null): String =
         withDecryptedSecret(address) { it.toString(Charsets.UTF_8) }
 
-    private fun registerHdAddresses(raw: String) {
-        val id = activeWalletId() ?: error("No active signing wallet")
+    private fun verifiedHdCatalogue(raw: String, secret: ByteArray, existingRaw: String?, allowRemoval: Boolean = false): String {
         val source = JSONArray(raw)
         check(source.length() in 1..2000) { "Invalid HD address list" }
         val verified = JSONArray()
-        withDecryptedSecret { secret ->
-            for (index in 0 until source.length()) {
+        for (index in 0 until source.length()) {
                 val candidate = source.getJSONObject(index)
                 val coinType = candidate.getInt("coinType")
                 val account = candidate.optInt("account", 0)
@@ -2936,9 +3356,35 @@ class MainActivity : FlutterFragmentActivity() {
                 derived.put("explicit", candidate.optBoolean("explicit", false))
                 derived.put("receiveRotation", candidate.optBoolean("receiveRotation", false))
                 verified.put(derived)
-            }
         }
-        preferences().edit().putString(walletKey(id, "addresses"), verified.toString()).commit()
+        val primary = JSONArray(SecureCore.deriveAddresses(secret.copyOf(), 111111, 0, 0, 0, 1)).getJSONObject(0)
+        val includesPrimary = (0 until verified.length()).any {
+            verified.getJSONObject(it).getString("address") == primary.getString("address")
+        }
+        check(!allowRemoval || includesPrimary) { "The primary wallet address cannot be removed" }
+        if (!includesPrimary) verified.put(primary)
+        fun rows(array: JSONArray): List<HdCatalogRow> = (0 until array.length()).map {
+            val row = array.getJSONObject(it)
+            HdCatalogRow(row.getString("address"), row.getString("derivationPath"),
+                row.getInt("coinType"), row.optInt("account", 0), row.getInt("change"), row.getInt("index"),
+                row.optBoolean("used"), row.optBoolean("explicit"), row.optBoolean("receiveRotation"), row.toString())
+        }
+        val merged = HdAddressCatalog.merge(rows(JSONArray(existingRaw ?: "[]")), rows(verified), allowRemoval)
+        return JSONArray().also { result -> merged.forEach { row ->
+            result.put(JSONObject(row.encoded).put("used", row.used).put("explicit", row.explicit)
+                .put("receiveRotation", row.receiveRotation))
+        } }.toString()
+    }
+
+    private fun registerHdAddresses(raw: String, allowRemoval: Boolean = false) {
+        val id = activeWalletId() ?: error("No active signing wallet")
+        val merged = withDecryptedSecret { secret ->
+            verifiedHdCatalogue(raw, secret, preferences().getString(walletKey(id, "addresses"), null), allowRemoval)
+        }
+        check(activeWalletId() == id) { "Wallet changed; existing addresses were preserved" }
+        check(preferences().edit().putString(walletKey(id, "addresses"), merged).commit()) {
+            "HD addresses could not be saved. Existing catalogue was preserved."
+        }
     }
 
     private fun deleteWallet(requestedId: String? = null) {

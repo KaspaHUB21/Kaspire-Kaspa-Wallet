@@ -432,6 +432,7 @@ class _WalletManagerScreenState extends State<WalletManagerScreen> {
         wallet.addresses
             .where((item) => item.address != address.address)
             .toList(),
+        allowRemoval: true,
       );
       await _preferences.removeSubwalletName(address.address);
       if (address.address == widget.currentAddress) {

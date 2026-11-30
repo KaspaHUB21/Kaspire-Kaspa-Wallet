@@ -1,7 +1,7 @@
 export const currentRelease = {
-  version: "0.11.131",
-  build: 279,
-  sha256: "a4cec4b74b8d9d5a1b4363a4d46edbf3f521f2dc089c20cde72870f91912e4b4",
+  version: "0.11.136",
+  build: 284,
+  sha256: "21ea721d5c82c9182285f90c7e910a6a38f4ae6006c725ed19d731e28e1419c4",
 } as const;
 
 export const extensionRelease = {

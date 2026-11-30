@@ -37,6 +37,7 @@ type CompiledContract<'a> = crate::vault_templates::PortableCompiled;
 
 pub const COMPILER_PIN: &str = "silverscript-v1.0.0/3ed973335b59269293564805cc2c58a14595ec03";
 pub const PROTOCOL: &str = "kaspire-covenant-vault-v1";
+pub const PROTECTED_PROTOCOL: &str = "kaspire-covenant-vault-v2";
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Terms {
@@ -46,6 +47,8 @@ pub struct Terms {
     pub limit_daa: u64,
     pub instance: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening_hash: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -92,8 +95,17 @@ pub fn compile(t: &Terms) -> Result<CompiledContract<'static>> {
     if instance.len() != 32 || instance.iter().all(|v| *v == 0) || t.name.chars().count() > 80 {
         return Err(invalid("Invalid vault name or instance"));
     }
+    let opening = t.opening_hash.as_ref().map(|hash| {
+        if t.kind != "timeLock" { return Err(invalid("Dead Man's Switch vaults do not use a file opening key")); }
+        let bytes = hex::decode(hash).map_err(|_| invalid("Invalid vault opening commitment"))?;
+        if bytes.len() != 32 || hash != &hex::encode(&bytes) || bytes.iter().all(|v| *v == 0) {
+            return Err(invalid("Invalid vault opening commitment"));
+        }
+        Ok(bytes)
+    }).transpose()?;
     #[cfg(target_arch = "wasm32")]
     {
+        if opening.is_some() { return Err(invalid("File-bound v2 vaults require the Android native signer in this build")); }
         let beneficiary = match t.kind.as_str() {
             "timeLock" if t.beneficiary.is_empty() && t.limit_daa > 0 && t.limit_daa < 500_000_000_000 => vec![],
             "deadManSwitch" if (1200..=3_153_600_000).contains(&t.limit_daa) => address(&t.beneficiary)?.payload.to_vec(),
@@ -127,7 +139,12 @@ pub fn compile(t: &Terms) -> Result<CompiledContract<'static>> {
         _ => return Err(invalid("Invalid vault type or DAA duration")),
     };
     #[cfg(not(target_arch = "wasm32"))]
-    { compile_contract(source, &args, CompileOptions::default())
+    { let (source, mut args) = (source, args);
+      let source = if let Some(hash) = opening {
+          args.push(Expr::bytes(hash));
+          include_str!("vault_time_lock_protected.sil")
+      } else { source };
+      compile_contract(source, &args, CompileOptions::default())
         .map_err(|e| CoreError::Transaction(format!("Official Silverscript vault compile: {e}")))
     }
 }
@@ -139,7 +156,7 @@ fn descriptor_compiled(t: &Terms, c: &CompiledContract<'_>) -> Result<Value> {
     let a = extract_script_pub_key_address(&script, Prefix::Mainnet)
         .map_err(|_| CoreError::InvalidAddress)?;
     Ok(
-        json!({"protocol":PROTOCOL,"compiler":COMPILER_PIN,"terms":t,"vaultAddress":a.to_string(),
+        json!({"protocol":protocol(t),"compiler":COMPILER_PIN,"terms":t,"vaultAddress":a.to_string(),
         "redeemScript":hex::encode(c.bytecode.clone()),"scriptPublicKey":hex::encode(script.script()),"templateHash":hex::encode(c.template_hash())}),
     )
 }
@@ -147,6 +164,16 @@ pub fn prepare(r: &Request) -> Result<Value> {
     Ok(build(r)?.review)
 }
 pub fn sign(secret: &str, r: &Request, approved: &str) -> Result<Value> {
+    sign_with_opening(secret, r, approved, &[])
+}
+pub fn protocol(t: &Terms) -> &'static str { if t.opening_hash.is_some() { PROTECTED_PROTOCOL } else { PROTOCOL } }
+pub fn verify_opening(t: &Terms, opening: &[u8]) -> Result<()> {
+    if opening.len() != 32 || t.opening_hash.as_deref() != Some(hex::encode(Sha256::digest(opening)).as_str()) {
+        return Err(invalid("The recovery file does not contain this vault's opening key"));
+    }
+    Ok(())
+}
+pub fn sign_with_opening(secret: &str, r: &Request, approved: &str, opening: &[u8]) -> Result<Value> {
     if !controls_address(secret, &r.sender)? {
         return Err(invalid(
             "Signing wallet does not control the vault action address",
@@ -156,13 +183,18 @@ pub fn sign(secret: &str, r: &Request, approved: &str) -> Result<Value> {
     if b.review["reviewHash"].as_str() != Some(approved) {
         return Err(CoreError::ReviewMismatch);
     }
-    sign_built(secret, r, &mut b)?;
+    if r.terms.opening_hash.is_some() && matches!(r.action.as_str(), "release" | "claim") { verify_opening(&r.terms, opening)?; }
+    sign_built_with_opening(secret, r, &mut b, opening)?;
     Ok(
         json!({"transactionId":b.tx.id().to_string(),"record":b.review["record"],"feeSompi":b.review["feeSompi"],
         "submitJson":submit_json_v1(&b.tx)?,"wrpcJson":wrpc_safe_json(&b.tx,&b.entries)?,"reviewHash":approved}),
     )
 }
+#[cfg(test)]
 fn sign_built(secret: &str, r: &Request, b: &mut Built) -> Result<()> {
+    sign_built_with_opening(secret, r, b, &[])
+}
+fn sign_built_with_opening(secret: &str, r: &Request, b: &mut Built, opening: &[u8]) -> Result<()> {
     let key = derive_key(secret)?;
     for i in 0..b.tx.inputs.len() {
         if i == 0 && r.action != "create" {
@@ -188,9 +220,12 @@ fn sign_built(secret: &str, r: &Request, b: &mut Built) -> Result<()> {
                 .dispatch_tags
                 .get(&r.action)
                 .ok_or_else(|| invalid("Unknown vault action"))?;
-            b.tx.inputs[0].signature_script = ScriptBuilder::new()
-                .add_data(&sig)
-                .and_then(|s| s.add_data(tag))
+            let mut witness = ScriptBuilder::new();
+            witness.add_data(&sig).map_err(|e| CoreError::Transaction(e.to_string()))?;
+            if r.terms.opening_hash.is_some() && matches!(r.action.as_str(), "release" | "claim") {
+                witness.add_data(opening).map_err(|e| CoreError::Transaction(e.to_string()))?;
+            }
+            b.tx.inputs[0].signature_script = witness.add_data(tag)
                 .and_then(|s| s.add_data(&b.compiled.bytecode))
                 .map_err(|e| CoreError::Transaction(e.to_string()))?
                 .drain();
@@ -217,6 +252,13 @@ pub(crate) fn rejects_mutated_transaction(
     let mut b = build(r).expect("valid test fixture");
     mutate(&mut b.tx);
     sign_built(secret, r, &mut b).is_err()
+}
+#[cfg(test)]
+pub(crate) fn rejects_protected_witness(secret: &str, r: &Request, opening: &[u8], mutate: impl FnOnce(&mut Transaction)) -> bool {
+    let mut b = build(r).expect("valid protected fixture");
+    mutate(&mut b.tx);
+    // Deliberately bypass verify_opening and the approved review to test consensus.
+    sign_built_with_opening(secret, r, &mut b, opening).is_err()
 }
 fn build(r: &Request) -> Result<Built> {
     if !r.fee_rate.is_finite()
@@ -387,7 +429,7 @@ fn build(r: &Request) -> Result<Built> {
                     covenant_id: entries[0].covenant_id.unwrap(),
                 });
             }
-            let payload=serde_json::to_vec(&json!({"p":PROTOCOL,"action":r.action,"terms":r.terms,"amountSompi":r.amount_sompi,"vaultAddress":description["vaultAddress"]})).map_err(|_|CoreError::Serialization)?;
+            let payload=serde_json::to_vec(&json!({"p":protocol(&r.terms),"action":r.action,"terms":r.terms,"amountSompi":r.amount_sompi,"vaultAddress":description["vaultAddress"]})).map_err(|_|CoreError::Serialization)?;
             let mut tx = Transaction::new(
                 TX_VERSION_TOCCATA,
                 inputs,
@@ -412,9 +454,12 @@ fn build(r: &Request) -> Result<Built> {
                         .dispatch_tags
                         .get(&r.action)
                         .ok_or_else(|| invalid("Unknown vault entry"))?;
-                    ScriptBuilder::new()
-                        .add_data(&[0; 65])
-                        .and_then(|s| s.add_data(tag))
+                    let mut witness = ScriptBuilder::new();
+                    witness.add_data(&[0; 65]).map_err(|e| CoreError::Transaction(e.to_string()))?;
+                    if r.terms.opening_hash.is_some() && matches!(r.action.as_str(), "release" | "claim") {
+                        witness.add_data(&[0; 32]).map_err(|e| CoreError::Transaction(e.to_string()))?;
+                    }
+                    witness.add_data(tag)
                         .and_then(|s| s.add_data(&c.bytecode))
                         .map_err(|e| CoreError::Transaction(e.to_string()))?
                         .drain()
@@ -468,7 +513,7 @@ fn build(r: &Request) -> Result<Built> {
             } else {
                 "opening"
             });
-            let mut review = json!({"profile":PROTOCOL,"action":r.action,"sender":r.sender,"terms":r.terms,"record":record,"covenantId":cid,
+            let mut review = json!({"profile":protocol(&r.terms),"action":r.action,"sender":r.sender,"terms":r.terms,"record":record,"covenantId":cid,
                 "amountSompi":r.amount_sompi,"feeSompi":fee,"mass":mass,"transactionId":tx.id().to_string(),"currentDaa":r.current_daa,
                 "beneficiaryNoticeSompi":if create&&r.terms.kind=="deadManSwitch" {10_000_000u64}else{0u64},
                 "recipient":if create||heartbeat {record["vaultAddress"].clone()}else{json!(r.sender)}});

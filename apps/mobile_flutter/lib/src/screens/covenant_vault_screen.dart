@@ -33,7 +33,8 @@ class CovenantVaultScreen extends StatefulWidget {
   State<CovenantVaultScreen> createState() => _CovenantVaultScreenState();
 }
 
-class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
+class _CovenantVaultScreenState extends State<CovenantVaultScreen>
+    with WidgetsBindingObserver {
   late final CovenantVaultService _service =
       widget.service ?? CovenantVaultService();
   final _name = TextEditingController(),
@@ -52,7 +53,8 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
   Map<String, Object?>? _prepared;
   bool _busy = false;
   int _daa = 0, _duration = 864000;
-  Timer? _clock, _confirmationClock;
+  Timer? _clock, _confirmationClock, _activeClock;
+  bool _foreground = true;
   DateTime _daaAt = DateTime.now();
   int get _estimatedDaa => _daa == 0
       ? 0
@@ -64,9 +66,11 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
     return null;
   }
 
-  bool _needsNodeCheck(Map<String, Object?> item) =>
+  bool _needsNodeCheck(Map<String, Object?> item,
+          {bool includeActive = false}) =>
       item['pending'] != null ||
-      vaultMap(item['record'])['status'] == 'pending';
+      vaultMap(item['record'])['status'] == 'pending' ||
+      includeActive && vaultMap(item['record'])['status'] != 'opened';
 
   String _status(Map<String, Object?> item) => item['pending'] != null
       ? vaultMap(item['pending'])['submitted'] == true
@@ -79,21 +83,37 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
     _confirmationClock = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!_busy && _items.any(_needsNodeCheck)) {
+      if (_foreground && !_busy && _items.any(_needsNodeCheck)) {
         _checkPending();
       }
     });
+    _activeClock = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_foreground &&
+          !_busy &&
+          _items.any((item) => _needsNodeCheck(item, includeActive: true))) {
+        _checkPending(includeActive: true);
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && !_busy) _load();
   }
 
   @override
   void dispose() {
     _clock?.cancel();
     _confirmationClock?.cancel();
+    _activeClock?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _name.dispose();
     _amount.dispose();
     _beneficiary.dispose();
@@ -125,59 +145,53 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
     }
   }
 
-  Future<void> _load() => _run(() async {
+  Future<void> _load() => _reconcile(includeActive: true, updateDaa: true);
+  Future<void> _checkPending({bool includeActive = false}) =>
+      _reconcile(includeActive: includeActive);
+  Future<void> _refresh() =>
+      _reconcile(includeActive: true, includeOpened: true, updateDaa: true);
+  Future<void> _reconcile(
+          {bool includeActive = false,
+          bool includeOpened = false,
+          bool updateDaa = false}) =>
+      _run(() async {
         // Local recovery records appear immediately, even if the node is offline.
         final items = await _service.saved();
+        final failures = <String>[];
         if (mounted) setState(() => _items = items);
-        for (var i = 0; i < items.length; i++) {
-          if (_needsNodeCheck(items[i])) {
-            items[i] = await _service.refresh(items[i]);
-          }
-        }
-        if (mounted) setState(() => _items = items);
-        final score = await _service.daa();
-        if (mounted) {
-          setState(() {
-            _daa = score;
-            _daaAt = DateTime.now();
-          });
-        }
-      });
-  Future<void> _checkPending() => _run(() async {
-        final items = await _service.saved();
         for (var i = 0; i < items.length; i++) {
           if (!mounted) return;
-          if (_needsNodeCheck(items[i])) {
-            items[i] = await _service.refresh(items[i]);
+          if (includeOpened ||
+              _needsNodeCheck(items[i], includeActive: includeActive)) {
+            try {
+              items[i] = await _service.refresh(items[i]);
+            } catch (e) {
+              failures.add(message(e));
+            }
+            // Publish each independently verified result, even if another vault
+            // or the later DAA lookup is unavailable.
+            if (mounted) setState(() => _items = List.of(items));
           }
         }
-        if (mounted) setState(() => _items = items);
+        if (updateDaa && mounted) {
+          try {
+            final score = await _service.daa();
+            if (mounted)
+              setState(() {
+                _daa = score;
+                _daaAt = DateTime.now();
+              });
+          } catch (e) {
+            failures.add(message(e));
+          }
+        }
+        if (failures.isNotEmpty) throw StateError(failures.first);
       });
   void _home() => setState(() {
         _kind = null;
         _selected = null;
         _prepared = null;
         _error = null;
-      });
-  Future<void> _refresh() => _run(() async {
-        final items = await _service.saved();
-        final failures = <String>[];
-        for (var i = 0; i < items.length; i++) {
-          try {
-            items[i] = await _service.refresh(items[i]);
-          } catch (e) {
-            failures.add(message(e));
-          }
-        }
-        if (mounted) setState(() => _items = items);
-        final score = await _service.daa();
-        if (mounted) {
-          setState(() {
-            _daa = score;
-            _daaAt = DateTime.now();
-          });
-        }
-        if (failures.isNotEmpty) throw StateError(failures.first);
       });
   void _start(String kind) {
     setState(() {
@@ -204,12 +218,15 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
           throw StateError(
               'Paste a complete valid mainnet Kaspa beneficiary address.');
         }
-        final terms = _service.terms(
+        var terms = _service.terms(
             owner: widget.address,
             kind: _kind!,
             name: _name.text,
             limitDaa: _kind == 'timeLock' ? deadline : deadline - current,
             beneficiary: _kind == 'deadManSwitch' ? beneficiary : '');
+        if (isAndroidNative && _kind == 'timeLock') {
+          terms = await _service.security.protectVaultTerms(terms);
+        }
         final prepared = await _service.prepare(
             widget.address, terms, parseVaultKas(_amount.text), 'create');
         if (mounted) {
@@ -273,6 +290,25 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
         final path = await _service.security.exportVaultRecovery(
             vaultMap(vaultMap(prepared['review'])['record']));
         if (path == null || !mounted) return;
+        if (vaultMap(vaultMap(prepared['request'])['terms'])['openingHash'] !=
+            null) {
+          final confirmed = await showDialog<bool>(
+              context: context,
+              barrierDismissible: false,
+              builder: (ctx) => AlertDialog(
+                      title: const Text('Opening file is mandatory'),
+                      content: Text(
+                          'Saved and verified:\n$path\n\nKeep a separate external copy and its password. The wallet seed alone CANNOT open this vault. Losing the encrypted file or password permanently locks these funds.\n\nProceed only after securing your backup.'),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Not yet')),
+                        FilledButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('Backup secured · Continue'))
+                      ]));
+          if (confirmed != true || !mounted) return;
+        }
         setState(() {
           _selected =
               vaultMap(vaultMap(prepared['review'])['record'])['covenantId']
@@ -329,22 +365,29 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
             .exportVaultRecovery(vaultMap(_item!['record']));
         if (path != null && mounted) {
           await _success('Recovery file saved',
-              '$path\n\nProtected with Argon2id, XChaCha20-Poly1305, ML-KEM-1024 and ML-DSA-87. Keep this file and a strong password safe. No seed or private key is included.',
+              '$path\n\n${vaultMap(_item!["record"])["terms"] is Map && vaultMap(vaultMap(_item!["record"])["terms"])["kind"] == "deadManSwitch" ? "Public recovery metadata. Only the beneficiary wallet can claim after the inactivity period; no opening-file password is required." : "Keep this file and its strong password safe. New file-bound Time Locks cannot be opened with the wallet seed alone. No seed or wallet private key is included."}',
               button: 'Back to vault');
         }
       });
   Future<void> _import() => _run(() async {
         final record = await _service.security.importVaultRecovery();
         if (record == null) return;
-        await _service.importRecord(record);
+        final outcome = await _service.importRecord(record, checkStatus: true);
         _items = await _service.saved();
         if (mounted) {
           setState(() {
             _kind = null;
-            _selected = record['covenantId'].toString();
+            _selected = outcome.opened
+                ? null
+                : vaultMap(outcome.item['record'])['covenantId'].toString();
           });
-          await _success('Vault recovery imported',
-              'Vault data restored. Refresh to check its current on-chain state. Only the owner or beneficiary wallet can authorize the corresponding actions.');
+          await _success(
+              outcome.title,
+              outcome.description +
+                  (outcome.error == null
+                      ? ''
+                      : '\n\n${message(outcome.error!)}'),
+              button: outcome.opened ? 'Return to vaults' : 'View saved vault');
         }
       });
   Future<void> _scan() => _run(() async {
@@ -416,6 +459,9 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
           if (terms['kind'] == 'timeLock')
             const Text(
                 'There is no early cancellation. The on-chain DAA score, not the estimated date, determines when funds can be released.'),
+          if (terms['openingHash'] != null)
+            const Text(
+                'File-bound v2: opening requires the encrypted opening file, its password and the owner wallet. Loss of file or password permanently prevents opening. The file key becomes public in the final opening transaction; it is unique to this vault.'),
         ]);
   }
 
@@ -495,15 +541,22 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
               decoration: const InputDecoration(labelText: 'Duration estimate'),
               items: [
                 DropdownMenuItem(
-                    value: 1200,
+                    value: isWindowsDesktop ? 1200 : 3000,
                     child: Text(isWindowsDesktop
                         ? '2 minutes'
-                        : '2 minutes (internal test)')),
+                        : '5 minutes (for tests)')),
                 DropdownMenuItem(value: 36000, child: Text('1 hour')),
                 DropdownMenuItem(value: 864000, child: Text('1 day')),
                 DropdownMenuItem(value: 6048000, child: Text('7 days')),
                 DropdownMenuItem(value: 25920000, child: Text('30 days')),
-                DropdownMenuItem(value: 315360000, child: Text('1 year'))
+                if (!isWindowsDesktop) ...const [
+                  DropdownMenuItem(value: 51840000, child: Text('60 days')),
+                  DropdownMenuItem(value: 77760000, child: Text('90 days')),
+                  DropdownMenuItem(value: 155520000, child: Text('180 days')),
+                ],
+                DropdownMenuItem(
+                    value: 315360000,
+                    child: Text(isWindowsDesktop ? '1 year' : '365 days')),
               ],
               onChanged: _busy
                   ? null
@@ -526,16 +579,17 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
               onChanged: (_) => setState(() => _prepared = null)),
           const SizedBox(height: 12),
           Text(_kind == 'timeLock'
-              ? 'Funds stay locked until this DAA score. The owner is the fixed payout recipient.'
-              : 'The owner can pulse at any time. Each confirmed pulse restarts the inactivity duration; the beneficiary can claim only after that duration has elapsed.'),
+              ? 'Funds stay locked until this DAA score. The owner is the fixed payout recipient. New Android Time Locks additionally require their encrypted opening file and password, enforced by the covenant. Keep an external backup; the wallet seed is not enough.'
+              : 'The owner can pulse at any time. Each confirmed pulse restarts the inactivity duration; only the beneficiary wallet can claim afterwards. No opening-file password is required.'),
           _button('Prepare vault', Icons.shield_outlined, _prepare),
         ]),
         if (_prepared != null)
           _panel([
             _review(vaultMap(_prepared!['review'])),
             const SizedBox(height: 12),
-            const Text(
-                'First save the encrypted recovery file, then approve the wallet signature. Test with a small amount only.'),
+            Text(_kind == 'deadManSwitch'
+                ? 'First save the public recovery metadata, then approve the wallet signature. No opening-file password is required. Test with a small amount only.'
+                : 'First save the encrypted opening file and secure an external backup, then approve the wallet signature. Test with a small amount only.'),
             _button(
                 'Save recovery · Sign & broadcast', Icons.lock_outline, _create)
           ]),
@@ -576,6 +630,13 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
                 : 'Dead Man’s Switch'),
         _line('Locked amount', vaultKas(record['amountSompi'])),
         _line('Status', _status(item)),
+        _line(
+            'Opening protection',
+            terms['kind'] == 'deadManSwitch'
+                ? 'Beneficiary wallet + inactivity covenant. No opening-file password.'
+                : terms['openingHash'] != null
+                    ? 'File-bound v2 · encrypted file + password + owner wallet'
+                    : 'Legacy v1 · original wallet/time rules, no file-key requirement'),
         if (record['status'] != 'opened')
           _line(
               'Estimated countdown',
@@ -700,7 +761,7 @@ class _CovenantVaultScreenState extends State<CovenantVaultScreen> {
                         Padding(
                             padding: EdgeInsets.all(12),
                             child: Text(
-                                'Vault recovery files use Argon2id, XChaCha20-Poly1305, ML-KEM-1024 and ML-DSA-87. A strong password remains essential.'))
+                                'New Time Lock opening files use Argon2id, XChaCha20-Poly1305, ML-KEM-1024 and ML-DSA-87. Kaspire stores only the encrypted file. A strong password and an external backup are mandatory; the wallet seed alone is not enough. Dead Man’s Switch uses public recovery metadata and needs no opening-file password. Existing vault rules are unchanged. Wallet signatures remain Schnorr, not post-quantum signatures.'))
                       ]),
                   _button('Import recovery file', Icons.upload_file, _import),
                   _button(

@@ -4,6 +4,7 @@ object SecureCore {
     init { System.loadLibrary("kaspa_secure_core") }
 
     external fun generateWallet(passphrase: String): String
+    external fun signProtectedVault(secret: ByteArray, request: String, hash: String, opening: ByteArray): String
     external fun deriveDotkDeed(requestJson: String): String
     external fun describeDotkMarket(requestJson: String): String
     external fun prepareNftMarket(requestJson: String): String

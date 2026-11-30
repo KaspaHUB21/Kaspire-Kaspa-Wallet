@@ -968,24 +968,27 @@ class _AssetSendScreenState extends State<AssetSendScreen> {
     });
     try {
       final signed = await _signer.sign(commit);
-      await _api.broadcast(signed.submitJson);
       final pending = <String, Object?>{
         'operation': operation,
         'plan': plan,
         'commitTransactionId': signed.transactionId,
+        'commitSubmitJson': signed.submitJson,
         'commitFeeSompi': commit.feeSompi,
         'createdAt': DateTime.now().toIso8601String(),
-        'state': 'commit-accepted'
+        'state': 'commit-signed'
       };
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_pendingKey, jsonEncode(pending));
+      if (!await prefs.setString(_pendingKey, jsonEncode(pending))) {
+        throw StateError(
+            'The signed commit could not be saved. Nothing was submitted. Keep your existing recovery data.');
+      }
       if (mounted) {
         setState(() {
           _pending = pending;
           _operation = null;
           _plan = null;
           _commit = null;
-          _status = 'Commit accepted. Waiting for its spendable output…';
+          _status = 'Commit signed and saved. Checking its exact transaction…';
         });
       }
       await _finishPending(pending);
@@ -1007,50 +1010,105 @@ class _AssetSendScreenState extends State<AssetSendScreen> {
       _status = 'Looking for the committed output…';
     });
     try {
-      final plan = (pending['plan'] as Map).cast<String, Object?>();
-      String? utxos;
-      for (var attempt = 0; attempt < 40; attempt++) {
-        try {
-          utxos = await _api.loadUtxos(plan['commitAddress']! as String);
-          final rows = jsonDecode(utxos) as List;
-          if (rows.any((e) =>
-              (e as Map)['outpoint']?['transactionId'] ==
-              pending['commitTransactionId'])) {
-            break;
-          }
-          utxos = null;
-        } catch (_) {}
-        await Future<void>.delayed(const Duration(seconds: 3));
-      }
-      if (utxos == null) {
+      final operation = (pending['operation'] as Map).cast<String, Object?>();
+      if (operation['sender'] != widget.address) {
         throw StateError(
-            'Commit is saved, but not spendable yet. Tap RESUME REVEAL in a moment.');
+            'The saved transfer belongs to another wallet. Nothing was submitted.');
       }
-      final feeRate = await _api.loadFeeRate();
-      final revealRequest = <String, Object?>{
-        'operation': pending['operation'],
-        'commitTransactionId': pending['commitTransactionId'],
-        'commitUtxosJson': utxos,
-        'feeRate': feeRate
-      };
-      final review = await _security.prepareReveal(revealRequest);
-      if (mounted) {
-        setState(() =>
-            _status = 'Commit found. Authorize the final reveal transaction…');
+      if (AppSettings.recipientAllowlist.value &&
+          !await _preferences.isAddressBookRecipient(
+              operation['recipient']?.toString() ?? '')) {
+        throw StateError(
+            'This recipient is not in your address book. The saved transfer was preserved.');
       }
-      if (!mounted) return;
-      final signed = await _security.signReveal(
-          revealRequest, review['reviewHash']! as String);
-      await _api.broadcast(signed['submitJson']! as String);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_pendingKey);
+      final plan = (pending['plan'] as Map).cast<String, Object?>();
+      final checkpoint = await SharedPreferences.getInstance();
+      if (!await checkpoint.setString(_pendingKey, jsonEncode(pending))) {
+        throw StateError(
+            'Recovery could not be saved. Nothing further was submitted.');
+      }
+      final commitId = pending['commitTransactionId']! as String;
+      if (pending['revealSubmitJson'] == null) {
+        if (!await _api.kaspaTransactionAccepted(commitId)) {
+          final raw = pending['commitSubmitJson'];
+          // Legacy pending records contain a commit identity but not its bytes.
+          // They can still reveal that exact commit; never invent a replacement.
+          if (raw is String) {
+            await _api.broadcast(raw, expectedTransactionId: commitId);
+          }
+        }
+      }
+      if (pending['revealSubmitJson'] == null) {
+        String? utxos;
+        for (var attempt = 0; attempt < 40; attempt++) {
+          try {
+            utxos = await _api.loadUtxos(plan['commitAddress']! as String);
+            final rows = jsonDecode(utxos) as List;
+            if (rows.any((e) =>
+                (e as Map)['outpoint']?['transactionId'] ==
+                pending['commitTransactionId'])) {
+              break;
+            }
+            utxos = null;
+          } catch (_) {}
+          await Future<void>.delayed(const Duration(seconds: 3));
+        }
+        if (utxos == null) {
+          throw StateError(
+              'Commit is saved, but not spendable yet. Tap RESUME REVEAL in a moment.');
+        }
+        final feeRate = await _api.loadFeeRate();
+        final revealRequest = <String, Object?>{
+          'operation': pending['operation'],
+          'commitTransactionId': pending['commitTransactionId'],
+          'commitUtxosJson': utxos,
+          'feeRate': feeRate
+        };
+        final review = await _security.prepareReveal(revealRequest);
+        if (mounted) {
+          setState(() => _status =
+              'Commit found. Authorize the final reveal transaction…');
+        }
+        if (!mounted) return;
+        final signed = await _security.signReveal(
+            revealRequest, review['reviewHash']! as String);
+        pending = <String, Object?>{
+          ...pending,
+          'revealTransactionId': signed['transactionId'],
+          'revealSubmitJson': signed['submitJson'],
+          'revealFeeSompi': review['feeSompi'],
+          'state': 'reveal-signed',
+        };
+        final prefs = await SharedPreferences.getInstance();
+        if (!await prefs.setString(_pendingKey, jsonEncode(pending))) {
+          throw StateError(
+              'The signed reveal could not be saved. Nothing further was submitted. Keep your saved commit.');
+        }
+        if (mounted) setState(() => _pending = pending);
+      }
+      final revealId = pending['revealTransactionId']! as String;
+      var confirmed = await _api.kaspaTransactionAccepted(revealId);
+      if (!confirmed) {
+        await _api.broadcast(pending['revealSubmitJson']! as String,
+            expectedTransactionId: revealId);
+        confirmed = await _api.kaspaTransactionAccepted(revealId);
+      }
+      if (!confirmed) {
+        throw StateError(
+            'The exact signed reveal is saved and awaiting confirmation. Resume to check it; do not send again.');
+      }
       final completedAt = DateTime.now();
       await ActivityStore().recordAssetTransfer(
         wallet: widget.address,
         operation: pending['operation'] as Map,
-        transactionId: signed['transactionId']! as String,
+        transactionId: revealId,
         timestamp: completedAt,
       );
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.remove(_pendingKey)) {
+        throw StateError(
+            'The reveal is confirmed. Its recovery record could not be cleared; resume to check the same transaction.');
+      }
       if (!mounted) return;
       setState(() {
         _pending = null;
@@ -1059,8 +1117,8 @@ class _AssetSendScreenState extends State<AssetSendScreen> {
         _receipt = <String, Object?>{
           ...pending,
           'recipient': (pending['operation'] as Map)['recipient'],
-          'revealTransactionId': signed['transactionId'],
-          'revealFeeSompi': review['feeSompi'],
+          'revealTransactionId': revealId,
+          'revealFeeSompi': pending['revealFeeSompi'],
           'completedAt': completedAt.toIso8601String()
         };
       });
@@ -1077,7 +1135,10 @@ class _AssetSendScreenState extends State<AssetSendScreen> {
         'lastAttemptAt': DateTime.now().toIso8601String(),
       };
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_pendingKey, jsonEncode(updated));
+      if (!await prefs.setString(_pendingKey, jsonEncode(updated))) {
+        // Never discard a durable earlier checkpoint or its in-memory bytes.
+        // Nothing new is broadcast until a subsequent checkpoint succeeds.
+      }
       if (mounted) {
         setState(() {
           _pending = updated;
@@ -1259,6 +1320,7 @@ class _AssetSendScreenState extends State<AssetSendScreen> {
           commit: commit,
           working: _working,
           status: _status,
+          error: _error,
           onCancel: () => setState(() {
                 _commit = null;
                 _operation = null;
@@ -1789,12 +1851,14 @@ class _AssetReview extends StatelessWidget {
       required this.commit,
       required this.working,
       required this.status,
+      required this.error,
       required this.onCancel,
       required this.onConfirm});
   final Map<String, Object?> operation;
   final PreparedPayment commit;
   final bool working;
   final String? status;
+  final String? error;
   final VoidCallback onCancel;
   final VoidCallback onConfirm;
   @override
@@ -1830,6 +1894,12 @@ class _AssetReview extends StatelessWidget {
               padding: const EdgeInsets.only(top: 14),
               child:
                   Text(status!, style: TextStyle(color: KasVaultTheme.mint))),
+        if (error != null)
+          Hub21Readable(
+              child: Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Text(error!,
+                      style: const TextStyle(color: Color(0xFFFF8A65))))),
         const SizedBox(height: 20),
         FilledButton(
             onPressed: working ? null : onConfirm,

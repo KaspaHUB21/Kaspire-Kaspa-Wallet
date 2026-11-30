@@ -71,6 +71,18 @@ pub extern "system" fn Java_space_kasvault_wallet_SecureCore_signCovenantVault(m
     output(&mut env,result.unwrap_or_else(error_json))
 }
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_space_kasvault_wallet_SecureCore_signProtectedVault(mut env: JNIEnv, _class: JClass, secret: JByteArray, request: JString, hash: JString, opening: JByteArray) -> jstring {
+    let result=(||{
+        let secret=read_secret(&mut env,&secret)?;
+        let key=zeroize::Zeroizing::new(env.convert_byte_array(&opening).map_err(|_|"Invalid opening key".to_string())?);
+        let zeros=vec![0i8;key.len()];env.set_byte_array_region(&opening,0,&zeros).map_err(|_|"Cannot clear opening key".to_string())?;
+        let raw=read(&mut env,&request)?;let hash=read(&mut env,&hash)?;
+        if raw.len()>1024*1024 {return Err("Vault request too large".into());}
+        let request=serde_json::from_str(&raw).map_err(|_|"Invalid vault request".to_string())?;
+        crate::covenant_vault::sign_with_opening(&secret,&request,&hash,&key).map(|v|v.to_string()).map_err(|e|e.to_string())
+    })();output(&mut env,result.unwrap_or_else(error_json))
+}
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_space_kasvault_wallet_SecureCore_validateVaultRecord(mut env: JNIEnv, _class: JClass, record: JString) -> jstring {
     let result=read(&mut env,&record).and_then(|raw|crate::vault_recovery::validate_record(&raw).map(|v|v.to_string()).map_err(|e|e.to_string()));
     output(&mut env,result.unwrap_or_else(error_json))

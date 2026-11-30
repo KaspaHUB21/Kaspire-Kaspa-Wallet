@@ -2329,7 +2329,9 @@ class KaspaApi {
             (decoded['transactionId'] ?? decoded['transaction_id'] ?? '')
                 .toString()
                 .toLowerCase();
-        if (RegExp(r'^[0-9a-f]{64}$').hasMatch(transactionId)) {
+        if (RegExp(r'^[0-9a-f]{64}$').hasMatch(transactionId) &&
+            (expectedTransactionId == null ||
+                transactionId == expectedTransactionId.toLowerCase())) {
           return transactionId;
         }
         broadcastError = KaspaApiException(
@@ -2412,15 +2414,20 @@ class KaspaApi {
   }
 
   Future<bool> kcc20PlanTransactionAccepted(String transactionId) async {
+    return kaspaTransactionAccepted(transactionId);
+  }
+
+  /// One exact, read-only own-node lookup; unavailable is not rejection.
+  Future<bool> kaspaTransactionAccepted(String transactionId) async {
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(transactionId)) {
-      throw StateError('Invalid KCC20 transaction ID.');
+      throw StateError('Invalid Kaspa transaction ID.');
     }
     final response = await _client
         .get(Uri.parse('$baseUrl/local-node/transactions/$transactionId'))
         .timeout(const Duration(seconds: 5));
     if (response.statusCode == 404) return false;
     if (response.statusCode != 200) {
-      throw StateError('KCC20 confirmation temporarily unavailable.');
+      throw StateError('Kaspa confirmation temporarily unavailable.');
     }
     final tx = _map(jsonDecode(response.body));
     return tx['transaction_id'] == transactionId && tx['is_accepted'] == true;

@@ -26,6 +26,8 @@ import 'services/signer_service.dart';
 import 'services/update_service.dart';
 import 'services/network_settings.dart';
 import 'services/evm_api.dart';
+import 'services/evm_quantities.dart';
+import 'services/evm_request_recovery.dart';
 import 'theme.dart';
 import 'widgets/hub21_material.dart';
 import 'widgets/desktop_frame.dart';
@@ -649,25 +651,82 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
       throw const FormatException('Invalid L2 sender or recipient.');
     }
     final api = EvmApi();
+    final walletBefore = await _preferences.getAddress();
+    final nativeBefore = await _security.getNativeAddress();
+    Future<void> guardEvmRequest() async {
+      if (_locked || NetworkSettings.network.value != network ||
+          await _preferences.getAddress() != walletBefore ||
+          await _security.getNativeAddress() != nativeBefore) {
+        throw const FormatException('Wallet, lock or network changed. The original signed payment remains preserved.');
+      }
+    }
+    final expectedChain = EvmNetworkConfig.current.chainId;
+    if (parseEvmHexQuantity(await api.rpc('eth_chainId', [])) != BigInt.from(expectedChain)) {
+      throw const FormatException('L2 RPC chain differs from the approved network.');
+    }
+    final binding = evmProviderBinding(request.topic, request.id, request.chainId, tx);
+    await guardEvmRequest();
+    final journal = await _security.loadEvmProviderJournal();
+    Map<String, Object?>? savedRequest;
+    for (final row in journal) {
+      final prior = (row['request'] as Map).cast<String, Object?>();
+      if ('${prior['from']}'.toLowerCase() != address.toLowerCase() || prior['chainId'] != expectedChain) continue;
+      final same = sameEvmProviderRequest(prior, binding);
+      final signed = row['signed'] as Map, hash = '${signed['transactionHash']}';
+      if (row['completed'] != true) {
+        final receipt = await api.rpc('eth_getTransactionReceipt', [hash]);
+        if (exactEvmReceipt(receipt, hash)) {
+          await guardEvmRequest();
+          await _security.completeEvmProviderPayment(hash, receipt as Map);
+        } else if (!same) {
+          throw StateError('A signed L2 payment is unresolved: $hash. Open Send or Pair dApps → Saved L2 payments to recover the original transaction; no new payment was created.');
+        }
+      }
+      if (same) savedRequest = row;
+    }
+    if (savedRequest != null) {
+      final signed = savedRequest['signed'] as Map, hash = '${signed['transactionHash']}';
+      final receipt = await api.rpc('eth_getTransactionReceipt', [hash]);
+      if (!exactEvmReceipt(receipt, hash)) {
+        final known = await api.rpc('eth_getTransactionByHash', [hash]);
+        if (known != null && (known is! Map || '${known['hash']}'.toLowerCase() != hash.toLowerCase())) throw StateError('RPC returned another transaction.');
+        if (known == null) {
+          final context = await _contextWhenReady();
+          if (context == null || !context.mounted) throw StateError('Wallet UI unavailable. Signed transaction remains saved.');
+          final resend = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+            title: const Text('Resume the same saved L2 payment'),
+            content: SelectableText('Transaction $hash\nOnly the original signed bytes will be sent. No new nonce, signature or payment is created.'),
+            actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Resend same bytes'))],
+          ));
+          if (resend != true) throw const FormatException('Recovery cancelled. Signed payment remains saved.');
+          await guardEvmRequest();
+          final returned = await api.broadcast('${signed['rawTransaction']}');
+          if (returned.toLowerCase() != hash.toLowerCase()) throw StateError('RPC returned a different transaction hash. Original bytes remain saved.');
+        }
+      }
+      await guardEvmRequest();
+      await _dapps.respondResult(request, hash);
+      return;
+    }
     BigInt hexValue(Object? value) {
-      final raw = '${value ?? '0x0'}';
-      return BigInt.parse(
-          raw.replaceFirst('0x', '').isEmpty ? '0' : raw.replaceFirst('0x', ''),
-          radix: 16);
+      return parseEvmHexQuantity(value ?? '0x0');
     }
 
     final value = hexValue(tx['value']);
     final data = '${tx['data'] ?? tx['input'] ?? ''}';
     final nonce =
-        tx['nonce'] == null ? await api.nonce(address) : hexValue(tx['nonce']);
+        evmNonce(tx['nonce'] == null ? await api.nonce(address) : hexValue(tx['nonce']));
     final gasPrice = tx['gasPrice'] == null
         ? await api.gasPrice()
         : hexValue(tx['gasPrice']);
     final gas = tx['gas'] == null
         ? await api.estimateGas(address, to, value.toString(), data)
         : hexValue(tx['gas']);
+    if (gas < BigInt.from(21000) || gas > BigInt.from(30000000)) {
+      throw const FormatException('Invalid L2 gas limit. Nothing was signed.');
+    }
     final requestMap = <String, Object?>{
-      'walletAddress': await _preferences.getAddress() ?? '',
+      'walletAddress': walletBefore ?? '',
       'from': address,
       'to': to,
       'recipient': to,
@@ -679,8 +738,10 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
       'data': data,
       'tokenSymbol': EvmNetworkConfig.current.nativeSymbol,
       'displayAmount': formatUnits(value, 18, visible: 18),
+      'providerBinding': binding,
     };
     final prepared = await _security.prepareEvmTransaction(requestMap);
+    await guardEvmRequest();
     final context = await _contextWhenReady();
     if (context == null || !context.mounted) {
       throw const FormatException('Wallet UI is unavailable.');
@@ -705,8 +766,10 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
       await _dapps.respondError(request, 'User rejected.', code: 4001);
       return;
     }
+    await guardEvmRequest();
     final signed = await _security.signEvmTransaction(
         requestMap, '${prepared['reviewHash']}');
+    await guardEvmRequest();
     final hash = await api.broadcast('${signed['rawTransaction']}');
     final expectedHash = '${signed['transactionHash']}';
     if (hash.toLowerCase() != expectedHash.toLowerCase()) {

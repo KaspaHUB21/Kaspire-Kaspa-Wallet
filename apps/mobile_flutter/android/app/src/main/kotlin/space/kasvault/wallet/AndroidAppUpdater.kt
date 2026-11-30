@@ -62,7 +62,7 @@ internal class AndroidAppUpdater(private val context: Context, private val verif
             } catch (_: Exception) {
                 part.delete(); current.file.delete()
                 current.error = if (current.cancelled) "Update download cancelled." else
-                    "The update could not be downloaded or verified. Retry or use the official website."
+                    "The update could not be downloaded or verified. Please retry."
                 current.stage = if (current.cancelled) "cancelled" else "failed"
             } finally { current.connection?.disconnect(); current.connection = null }
         }

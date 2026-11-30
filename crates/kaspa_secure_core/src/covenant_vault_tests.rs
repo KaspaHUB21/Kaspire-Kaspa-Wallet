@@ -1,6 +1,45 @@
 use super::covenant_vault::*;
 use crate::derive_address;
 use serde_json::json;
+use sha2::{Digest, Sha256};
+
+#[test]
+fn protected_time_lock_requires_the_file_key_at_consensus_not_only_in_the_app() {
+    let (secret, mut r) = fixture("timeLock");
+    let opening = [0x74; 32];
+    let legacy = descriptor(&r.terms).unwrap();
+    r.terms.opening_hash = Some(hex::encode(Sha256::digest(opening)));
+    let p = prepare(&r).unwrap();
+    assert_eq!(p["profile"], PROTECTED_PROTOCOL);
+    assert_ne!(legacy["vaultAddress"], p["record"]["vaultAddress"]);
+    sign(&secret, &r, p["reviewHash"].as_str().unwrap()).unwrap();
+    let capsule = json!({"record":p["record"],"openingSecret":hex::encode(opening)});
+    let password = b"Strong dummy opening password 2026!";
+    let sealed = crate::vault_recovery::seal(password, &capsule.to_string()).unwrap();
+    let decoded: serde_json::Value = serde_json::from_str(&crate::vault_recovery::open(password, &sealed).unwrap()).unwrap();
+    assert_eq!(decoded, capsule);
+    assert!(crate::vault_recovery::open(b"Incorrect password 2026!", &sealed).is_err());
+    assert!(crate::vault_recovery::seal(password, &p["record"].to_string()).is_err());
+    let mut wrong = capsule.clone(); wrong["openingSecret"] = json!("77".repeat(32));
+    assert!(crate::vault_recovery::seal(password, &wrong.to_string()).is_err());
+    live(&mut r, &p); r.action = "release".into(); r.current_daa = 5001;
+    let review = prepare(&r).unwrap(); let hash = review["reviewHash"].as_str().unwrap();
+    let mut stripped = r.clone(); stripped.terms.opening_hash = None;
+    assert!(prepare(&stripped).is_err(), "A file-bound live cell must not be downgraded to legacy rules");
+    assert!(sign(&secret, &r, hash).is_err());
+    assert!(sign_with_opening(&secret, &r, hash, &[0x75; 32]).is_err());
+    sign_with_opening(&secret, &r, hash, &opening).unwrap();
+    assert!(rejects_protected_witness(&secret, &r, &[], |_| {}));
+    assert!(rejects_protected_witness(&secret, &r, &[0x75;32], |_| {}));
+    assert!(rejects_protected_witness(&secret, &r, &opening, |tx| tx.lock_time = 4999));
+    assert!(rejects_protected_witness(&secret, &r, &opening, |tx| tx.outputs[0].value = 1));
+    assert!(rejects_protected_witness(&secret, &r, &opening, |tx| tx.outputs.push(tx.outputs[0].clone())));
+    assert!(rejects_protected_witness(&format!("private:{}", "02".repeat(32)), &r, &opening, |_| {}));
+    assert!(rejects_protected_witness(&secret, &r, &opening, |tx| tx.outputs[0].script_public_key = kaspa_txscript::pay_to_address_script(&derive_address(&format!("private:{}", "02".repeat(32))).unwrap())));
+    let (_, mut deadman) = fixture("deadManSwitch");
+    deadman.terms.opening_hash = r.terms.opening_hash.clone();
+    assert!(descriptor(&deadman.terms).is_err());
+}
 fn fixture(kind: &str) -> (String, Request) {
     let secret = format!("private:{}", "01".repeat(32));
     let owner = derive_address(&secret).unwrap();
@@ -23,6 +62,7 @@ fn fixture(kind: &str) -> (String, Request) {
                 limit_daa: if kind == "timeLock" { 5000 } else { 1200 },
                 instance: "03".repeat(32),
                 name: "Internal test".into(),
+                opening_hash: None,
             },
             amount_sompi: 100_000_000,
             current_daa: 2000,
