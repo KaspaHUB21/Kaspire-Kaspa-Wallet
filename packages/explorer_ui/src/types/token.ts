@@ -131,6 +131,10 @@ export interface TokenTransaction {
   to_wallet?: string;
   timestamp: string;
   tx_url?: string;
+  transaction_id?: string;
+  raw_amount?: string;
+  token_decimals?: number;
+  wallet_direction?: "in" | "out" | "self";
 }
 
 export type WalletNetwork = "krc20" | "kasplex" | "igra";

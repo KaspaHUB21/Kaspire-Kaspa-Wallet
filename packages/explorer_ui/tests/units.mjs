@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {build} from 'esbuild';
-await build({entryPoints:['src/chain.tsx'],outfile:'/tmp/explorer-chain.mjs',bundle:true,platform:'node',format:'esm',target:'node22'});
-const {exactJson,rawAmount,kas,movement}=await import('/tmp/explorer-chain.mjs');
+await build({entryPoints:['src/chain.tsx'],outfile:'/tmp/explorer-chain.mjs',bundle:true,platform:'node',format:'esm',target:'node22',define:{'import.meta.env.VITE_API_BASE_URL':'"/api"'}});
+const {exactJson,rawAmount,kas,movement,kcc20ActivityTxId}=await import('/tmp/explorer-chain.mjs');
 await build({entryPoints:['src/amount.ts'],outfile:'/tmp/explorer-amount.mjs',bundle:true,platform:'node',format:'esm',target:'node22'});
 const {exactTokenAmount}=await import('/tmp/explorer-amount.mjs');
 await build({entryPoints:['src/utils/chartScale.ts'],outfile:'/tmp/explorer-chart-scale.mjs',bundle:true,platform:'node',format:'esm',target:'node22'});
@@ -11,6 +11,12 @@ await build({entryPoints:['src/components/WalletKcc20Holdings.tsx'],outfile:'/tm
 const {visibleKcc20Holdings,kcc20BalanceCount}=await import('/tmp/explorer-kcc20-holdings.mjs');
 await build({entryPoints:['src/blockTransaction.ts'],outfile:'/tmp/explorer-block-transaction.mjs',bundle:true,platform:'node',format:'esm',target:'node22'});
 const {transactionLink,transactionReadPath,isCoinbase}=await import('/tmp/explorer-block-transaction.mjs');
+test('KCC20 wallet activity reads both typed and legacy indexed transaction identities',()=>{
+ const cid='a'.repeat(64),id='b'.repeat(64);
+ assert.equal(kcc20ActivityTxId({id:'kcc20:'+cid+':'+id+':kaspa:fixture'}),id);
+ assert.equal(kcc20ActivityTxId({id:'elsewhere',transaction_id:id}),id);
+ assert.equal(kcc20ActivityTxId({id:'elsewhere',transaction_id:'https://example.test/'}),'');
+});
 test('block TX links retain a validated containing-block hint through the actual REST query',()=>{
  const id='a'.repeat(64),block='b'.repeat(64),link=transactionLink(id.toUpperCase(),block.toUpperCase());assert.equal(link,'/tx/'+id+'?blockHash='+block);
  const params=new URL(link,'https://local.test').searchParams,path=transactionReadPath(id,params.getAll('blockHash')),read=new URL(path,'https://local.test');

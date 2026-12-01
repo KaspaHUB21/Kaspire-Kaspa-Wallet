@@ -134,13 +134,13 @@ export function getWalletKrc721Collection(address: string, ticker: string, offse
   return request<Krc721WalletCollection>("/wallet/krc20/" + encodeURIComponent(address) + "/krc721/" + encodeURIComponent(ticker) + "?" + params.toString());
 }
 
-export function getWalletTransactions(network: WalletNetwork, address: string, cursor?: string | null,standard?:string) {
+export function getWalletTransactions(network: WalletNetwork, address: string, cursor?: string | null,standard?:string,signal?:AbortSignal) {
   const params = new URLSearchParams();
   if(standard)params.set("standard",standard);
   if (cursor) {
     params.set("cursor", cursor);
   }
   const suffix = params.toString() ? "?" + params.toString() : "";
-  return request<{ transactions: TokenTransaction[]; next_cursor: string | null }>("/wallet/" + encodeURIComponent(network) + "/" + encodeURIComponent(address) + "/tx" + suffix);
+  return request<{ transactions: TokenTransaction[]; next_cursor: string | null }>("/wallet/" + encodeURIComponent(network) + "/" + encodeURIComponent(address) + "/tx" + suffix,{signal});
 }
 
