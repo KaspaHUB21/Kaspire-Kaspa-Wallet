@@ -1,0 +1,6 @@
+# Only the public read routes in nginx-explorer-reads.conf use this allowlist.
+map $http_origin $kaspire_explorer_read_origin {
+    default "";
+    "https://@@WALLET_HOST@@" "https://@@WALLET_HOST@@";
+    "https://kaspatoken.kaslab.space" "https://kaspatoken.kaslab.space";
+}

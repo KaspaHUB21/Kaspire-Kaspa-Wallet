@@ -692,6 +692,9 @@ and the [iOS build and verification instructions](https://github.com/KaspaHUB21/
 The tag preserves the build inputs for the live release without replacing
 Android or extension inputs on `main`.
 
+For your own domain, see the [iOS self-hosting guide](ops/ios-react/README.md)
+for Nginx templates, package verification, and the required or external services.
+
 ## Android requirements
 
 - Flutter 3.44.6 / Dart 3.12.2

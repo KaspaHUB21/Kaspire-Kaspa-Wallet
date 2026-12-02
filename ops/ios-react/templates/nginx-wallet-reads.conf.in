@@ -1,0 +1,66 @@
+# Browser compatibility for fixed public read APIs only. No arbitrary upstream,
+# RPC, signing, broadcast, request body, authentication forwarding or API cache.
+location ~ "^/read-v1/kasseal/v1/address/(kaspa:[a-z0-9]{61,63})/tokens$" {
+    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    if ($args != "") { return 400; }
+    rewrite "^/read-v1/kasseal/v1/address/(kaspa:[a-z0-9]{61,63})/tokens$" /v1/address/$1/tokens break;
+    proxy_pass https://app.kasseal.com;
+    proxy_set_header Host app.kasseal.com;
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 5;
+    proxy_ssl_trusted_certificate @@CA_BUNDLE@@;
+    proxy_set_header Authorization "";
+    proxy_set_header Cookie "";
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_hide_header Set-Cookie;
+    proxy_hide_header Access-Control-Allow-Origin;
+    proxy_cache off;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 15s;
+    access_log off;
+}
+location ~ "^/read-v1/kasplex/api/v2/addresses/(0x[0-9a-fA-F]{40})/(token-balances|transactions|token-transfers)$" {
+    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    if ($args != "") { return 400; }
+    rewrite ^/read-v1/kasplex/(.*)$ /$1 break;
+    proxy_pass https://api-explorer2.kasplex.org;
+    proxy_set_header Host api-explorer2.kasplex.org;
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 5;
+    proxy_ssl_trusted_certificate @@CA_BUNDLE@@;
+    proxy_set_header Authorization "";
+    proxy_set_header Cookie "";
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_hide_header Set-Cookie;
+    proxy_hide_header Access-Control-Allow-Origin;
+    proxy_cache off;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 15s;
+    access_log off;
+}
+location ~ "^/read-v1/igra/api/v2/addresses/(0x[0-9a-fA-F]{40})/(token-balances|transactions|token-transfers)$" {
+    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    if ($args != "") { return 400; }
+    rewrite ^/read-v1/igra/(.*)$ /$1 break;
+    proxy_pass https://explorer.igralabs.com;
+    proxy_set_header Host explorer.igralabs.com;
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 5;
+    proxy_ssl_trusted_certificate @@CA_BUNDLE@@;
+    proxy_set_header Authorization "";
+    proxy_set_header Cookie "";
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_hide_header Set-Cookie;
+    proxy_hide_header Access-Control-Allow-Origin;
+    proxy_cache off;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 15s;
+    access_log off;
+}
+location /read-v1/ { return 404; }

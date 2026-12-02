@@ -1,0 +1,68 @@
+# Fixed public read-only sources. Never an arbitrary URL proxy or signing route.
+location ^~ /assets/explorer/ {
+    include @@CONFIG_DIR@@/explorer-headers.conf;
+    types { text/html html; application/javascript js; text/css css; application/json json; font/woff2 woff2; text/plain txt; }
+    limit_except GET { deny all; }
+    gzip on;
+    gzip_types application/javascript text/css application/json;
+    try_files $uri =404;
+}
+location ~ "^/explorer-read/token/api/(token/[^/]+/holder-activity|kcc20/token/[a-f0-9]{64}/transaction-owners)$" {
+    if ($request_method !~ ^(GET|POST)$) { return 405; }
+    rewrite ^/explorer-read/token/(.*)$ /$1 break;
+    include @@CONFIG_DIR@@/explorer-proxy.conf;
+    proxy_pass https://kaspatoken.kaslab.space;
+    proxy_set_header Host kaspatoken.kaslab.space;
+    proxy_ssl_name kaspatoken.kaslab.space;
+}
+location ~ "^/explorer-read/token/api/(tokens$|token/|kcc20/|wallet/|home/|kaspa/|kns/|dotk/|market/|sources$)" {
+    if ($request_method != GET) { return 405; }
+    if ($uri ~ "/(auth|admin|submit|sign|send|create|trade)(/|$)") { return 403; }
+    rewrite ^/explorer-read/token/(.*)$ /$1 break;
+    include @@CONFIG_DIR@@/explorer-proxy.conf;
+    proxy_pass https://kaspatoken.kaslab.space;
+    proxy_set_header Host kaspatoken.kaslab.space;
+    proxy_ssl_name kaspatoken.kaslab.space;
+}
+location = /explorer-read/nexus/api/collections/resolve {
+    if ($request_method != POST) { return 405; }
+    rewrite ^/explorer-read/nexus/(.*)$ /$1 break;
+    include @@CONFIG_DIR@@/explorer-proxy.conf;
+    proxy_pass https://kaspanftnexus.com;
+    proxy_set_header Host kaspanftnexus.com;
+    proxy_ssl_name kaspanftnexus.com;
+}
+location ~ "^/explorer-read/nexus/api/(collections$|collections/[^/]+/(tokens|traits)$|nfts/[^/]+/[^/]+$)" {
+    if ($request_method != GET) { return 405; }
+    rewrite ^/explorer-read/nexus/(.*)$ /$1 break;
+    include @@CONFIG_DIR@@/explorer-proxy.conf;
+    proxy_pass https://kaspanftnexus.com;
+    proxy_set_header Host kaspanftnexus.com;
+    proxy_ssl_name kaspanftnexus.com;
+}
+location = /explorer-read/node/api/explorer/blockdag {
+    if ($request_method != GET) { return 405; }
+    if ($args != "") { return 400; }
+    rewrite ^/explorer-read/node/(.*)$ /$1 break;
+    include @@CONFIG_DIR@@/explorer-proxy.conf;
+    proxy_pass https://kaspire.kaslab.space;
+    proxy_set_header Host kaspire.kaslab.space;
+    proxy_ssl_name kaspire.kaslab.space;
+}
+location ~ "^/explorer-read/node/api/local-node/(addresses/kaspa:[a-z0-9]+/(balance|full-transactions)|transactions/[a-f0-9]{64}|blocks/[a-f0-9]{64}|info/(blockdag|hashrate|coinsupply|health))$" {
+    if ($request_method != GET) { return 405; }
+    rewrite ^/explorer-read/node/(.*)$ /$1 break;
+    include @@CONFIG_DIR@@/explorer-proxy.conf;
+    proxy_pass https://kaspire.kaslab.space;
+    proxy_set_header Host kaspire.kaslab.space;
+    proxy_ssl_name kaspire.kaslab.space;
+}
+location = /explorer-read/ins/api/reverse {
+    if ($request_method != GET) { return 405; }
+    rewrite ^/explorer-read/ins/(.*)$ /$1 break;
+    include @@CONFIG_DIR@@/explorer-proxy.conf;
+    proxy_pass https://insdomains.org;
+    proxy_set_header Host insdomains.org;
+    proxy_ssl_name insdomains.org;
+}
+location /explorer-read/ { return 404; }

@@ -1,0 +1,78 @@
+# Local node reads and fixed Kasseal submission adapters for the wallet vhost.
+# The public wallet origin has no server-side signing credentials. These routes
+# never sign, substitute a transaction, retry a POST, or forward browser cookies.
+location ~ "^/read-v1/node/(transactions/[a-f0-9]{64}|addresses/kaspa:[a-z0-9]{61,63}/(utxos|full-transactions)|info/blockdag)$" {
+    limit_req zone=pwa_node_reads burst=80 nodelay;
+    limit_req_status 429;
+    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    if ($args !~ "^(|resolve_previous_outpoints=no|limit=50&offset=[0-9]{1,4}(&resolve_previous_outpoints=no)?)$") { return 400; }
+    rewrite ^/read-v1/node/(.*)$ /local-node/$1 break;
+    proxy_pass http://127.0.0.1:@@GATEWAY_PORT@@;
+    proxy_set_header Authorization "";
+    proxy_set_header Cookie "";
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_hide_header Set-Cookie;
+    proxy_hide_header Access-Control-Allow-Origin;
+    proxy_cache off;
+    proxy_next_upstream off;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 20s;
+    access_log off;
+}
+location = /swap-v1/kasseal/mainnet/tx {
+    limit_req zone=pwa_signed_submits burst=12 nodelay;
+    limit_req_status 429;
+    if ($request_method != POST) { return 405; }
+    if ($http_origin != "https://@@WALLET_HOST@@") { return 403; }
+    if ($args != "") { return 400; }
+    if ($http_content_type !~ "^application/json(;.*)?$") { return 415; }
+    client_max_body_size 4m;
+    client_body_timeout 15s;
+    proxy_pass https://app.kasseal.com/v1/tx;
+    proxy_set_header Host app.kasseal.com;
+    proxy_set_header Origin "";
+    proxy_set_header Referer "";
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 5;
+    proxy_ssl_trusted_certificate @@CA_BUNDLE@@;
+    proxy_set_header Authorization "";
+    proxy_set_header Cookie "";
+    proxy_hide_header Set-Cookie;
+    proxy_hide_header Access-Control-Allow-Origin;
+    proxy_cache off;
+    proxy_next_upstream off;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 60s;
+    access_log off;
+}
+# TN10 is deliberately NOT redirected to Mainnet.
+location = /swap-v1/kasseal/tn10/tx {
+    limit_req zone=pwa_signed_submits burst=12 nodelay;
+    limit_req_status 429;
+    if ($request_method != POST) { return 405; }
+    if ($http_origin != "https://@@WALLET_HOST@@") { return 403; }
+    if ($args != "") { return 400; }
+    if ($http_content_type !~ "^application/json(;.*)?$") { return 415; }
+    client_max_body_size 4m;
+    client_body_timeout 15s;
+    proxy_pass https://testnet.kasseal.com/v1/tx;
+    proxy_set_header Host testnet.kasseal.com;
+    proxy_set_header Origin "";
+    proxy_set_header Referer "";
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 5;
+    proxy_ssl_trusted_certificate @@CA_BUNDLE@@;
+    proxy_set_header Authorization "";
+    proxy_set_header Cookie "";
+    proxy_hide_header Set-Cookie;
+    proxy_hide_header Access-Control-Allow-Origin;
+    proxy_cache off;
+    proxy_next_upstream off;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 60s;
+    access_log off;
+}
+location /swap-v1/ { return 404; }

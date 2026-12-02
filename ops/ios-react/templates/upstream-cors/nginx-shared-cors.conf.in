@@ -1,0 +1,7 @@
+# Use only on known public wallet API paths; not a global CORS policy.
+add_header Access-Control-Allow-Origin $kaspire_wallet_cors_origin always;
+add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
+add_header Access-Control-Allow-Headers "Accept, Authorization, Content-Type" always;
+add_header Access-Control-Expose-Headers "Retry-After" always;
+add_header Vary "Origin" always;
+if ($request_method = OPTIONS) { return 204; }

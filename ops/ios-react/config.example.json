@@ -1,0 +1,14 @@
+{
+  "host": "wallet.example.org",
+  "configDir": "/etc/nginx/kaspire-ios",
+  "webRoot": "/var/www/kaspire-ios/current",
+  "acmeRoot": "/var/www/acme",
+  "tlsCert": "/etc/letsencrypt/live/wallet.example.org/fullchain.pem",
+  "tlsKey": "/etc/letsencrypt/live/wallet.example.org/privkey.pem",
+  "caBundle": "/etc/ssl/certs/ca-certificates.crt",
+  "errorLog": "/var/log/nginx/kaspire-ios.error.log",
+  "gatewayPort": 8010,
+  "relayPort": 8016,
+  "tokenIndexPort": 8111,
+  "covenantPort": 8114
+}

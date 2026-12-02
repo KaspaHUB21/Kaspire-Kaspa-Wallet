@@ -1,0 +1,5 @@
+# http-scope exact first-party origin allowlist, used only by existing wallet APIs.
+map $http_origin $kaspire_wallet_cors_origin {
+    default "";
+    "https://@@WALLET_HOST@@" "https://@@WALLET_HOST@@";
+}

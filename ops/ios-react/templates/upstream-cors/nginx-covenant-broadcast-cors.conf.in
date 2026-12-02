@@ -1,0 +1,23 @@
+# Include only inside the GothDAG HTTPS server. Preserve the existing signed
+# transaction handler and same-origin/native callers. No credentialed CORS,
+# arbitrary origins, transaction changes, retries or server-side signing.
+location = /api/covenant-broadcast {
+    add_header Access-Control-Allow-Origin $kaspire_covenant_cors_origin always;
+    add_header Access-Control-Allow-Methods "POST, OPTIONS" always;
+    add_header Access-Control-Allow-Headers "Content-Type, Accept" always;
+    add_header Vary "Origin" always;
+    add_header Cache-Control "no-store" always;
+    if ($request_method = OPTIONS) { return 204; }
+    if ($request_method != POST) { return 405; }
+    proxy_hide_header Access-Control-Allow-Origin;
+    proxy_hide_header Access-Control-Allow-Credentials;
+    proxy_pass http://127.0.0.1:@@COVENANT_PORT@@;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_next_upstream off;
+    proxy_cache off;
+    proxy_read_timeout 60s;
+}

@@ -1,0 +1,10 @@
+# Dedicated React wallet origin. No marketing/analytics scripts or API-response cache.
+add_header Cache-Control "no-store" always;
+add_header Strict-Transport-Security "max-age=31536000" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "DENY" always;
+add_header Referrer-Policy "no-referrer" always;
+add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+add_header Service-Worker-Allowed "/" always;
+add_header Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=()" always;
+add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' https://kaspire.kaslab.space https://api.trestly.io https://api.kaspa.org https://api-tn10.kaspa.org https://api.kasplex.org https://api.kaspa.com https://krc721-indexer.kaspa.com https://krc721-cache.kaspa.com https://api.knsdomains.org https://api.dotk.name https://kasvio.network https://kascov.io https://idx.kron.technology https://kasparocket.fun https://app.kasseal.com https://testnet.kasseal.com https://kaspa.pumpforge.tech https://kaspa.testnet.pumpforge.tech https://api.kforge.xyz https://api-test.kforge.xyz https://tn10-aggregator.braidswap.com https://app.braidswap.com https://kaspatoken.kaslab.space https://gothdag.kaslab.space https://open.er-api.com https://api.katbridge.com https://evmrpc.kasplex.org https://api-explorer2.kasplex.org https://rpc.igralabs.com:8545 https://explorer.igralabs.com https://*.walletconnect.org https://*.walletconnect.com wss://*.walletconnect.org wss://*.walletconnect.com wss://vector-10.kaspa.green wss://muon-10.kaspa.blue wss://vega-10.kaspa.green; frame-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'none'" always;

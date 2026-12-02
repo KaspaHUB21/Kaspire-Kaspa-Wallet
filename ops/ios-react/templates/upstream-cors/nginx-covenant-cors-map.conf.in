@@ -1,0 +1,6 @@
+# http scope. Permit only the dedicated iOS PWA to read covenant submission
+# responses. This is not signing authorization; the node still verifies bytes.
+map $http_origin $kaspire_covenant_cors_origin {
+    default "";
+    "https://@@WALLET_HOST@@" "https://@@WALLET_HOST@@";
+}

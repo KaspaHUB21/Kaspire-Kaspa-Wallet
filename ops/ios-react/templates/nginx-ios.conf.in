@@ -1,0 +1,58 @@
+# Kaspire iOS PWA on a dedicated HTTPS origin. Requires a valid certificate.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name @@WALLET_HOST@@;
+    access_log off;
+    location ^~ /.well-known/acme-challenge/ {
+        root @@ACME_ROOT@@;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+    location / { return 301 https://@@WALLET_HOST@@$request_uri; }
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name @@WALLET_HOST@@;
+    ssl_certificate @@TLS_CERT@@;
+    ssl_certificate_key @@TLS_KEY@@;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    root @@WEB_ROOT@@;
+    index index.html;
+    access_log off;
+    error_log @@ERROR_LOG@@ crit;
+    include @@CONFIG_DIR@@/headers.conf;
+    include @@CONFIG_DIR@@/nginx-wallet-reads.conf;
+    include @@CONFIG_DIR@@/nginx-swap-browser.conf;
+    include @@CONFIG_DIR@@/nginx-native-kusdt.conf;
+    include @@CONFIG_DIR@@/nginx-explorer.conf;
+    location = /robots.txt { default_type text/plain; return 200 "User-agent: *\nDisallow: /\n"; }
+    location = /sw.js {
+        include @@CONFIG_DIR@@/sw-headers.conf;
+        limit_except GET { deny all; }
+        try_files $uri =404;
+    }
+    location / {
+        types {
+            text/html html;
+            text/css css;
+            application/javascript js;
+            application/json json;
+            application/manifest+json webmanifest;
+            application/wasm wasm;
+            image/svg+xml svg;
+            image/png png;
+            image/jpeg jpg jpeg;
+            font/ttf ttf;
+            text/plain txt;
+        }
+        gzip on;
+        gzip_vary on;
+        gzip_min_length 256;
+        gzip_types application/wasm application/json application/manifest+json application/javascript text/javascript text/css image/svg+xml;
+        limit_except GET { deny all; }
+        try_files $uri $uri/ =404;
+    }
+}
