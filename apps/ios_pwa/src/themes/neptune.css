@@ -1,0 +1,65 @@
+/* NeptuneWaterPainter colors, thin rim and original artwork from Android.
+   Decorative backgrounds never transform the root or intercept input. */
+.neptune-balance-art,.icon-neptune{display:none}
+html[data-theme=neptune]{
+  --text:#e4ffff;
+  --neptune-water:linear-gradient(135deg,#22667061 0%,#072e3b61 34%,#07333e61 75%,#14536061 100%);
+  --neptune-rim:linear-gradient(135deg,#fff4b9,#b2c6ab,#ebd49b,#749c99,#ffe5ab);
+}
+html[data-theme=neptune] body{background:linear-gradient(180deg,#00192300 0%,#00192308 65%,#00192330 100%),url('/assets/themes/neptune/ocean.png') center top/cover fixed}
+html[data-theme=neptune] :is(.card,.field,.settings-section,.settings-navigation,.setting-tile,.wallet-manager-card,.network-picker,button,.bottom-nav),
+html[data-theme=neptune] .settings-section[open]{
+  background-image:var(--neptune-water),url('/assets/themes/neptune/water-glass.png'),var(--neptune-rim);
+  background-origin:padding-box,padding-box,border-box;
+  background-clip:padding-box,padding-box,border-box;
+  background-size:auto,cover,auto;
+  background-color:#07333e;
+  border:1.25px solid transparent;
+  box-shadow:inset 0 0 0 2px #07333e66,inset 0 0 0 2.6px #7af3ef44,0 4px 7px #001820;
+  color:var(--text);
+}
+html[data-theme=neptune] .app-header.home-header{background:transparent}
+html[data-theme=neptune] .app-header h1{container-type:inline-size}
+html[data-theme=neptune] .app-header .brand-tagline{font-size:clamp(7px,12.5cqw,16px)}
+html[data-theme=neptune] .dashboard-actions button{border-radius:14px;color:#f2ebdd}
+html[data-theme=neptune] .dashboard-actions .ui-icon{color:#8eedeb;filter:drop-shadow(0 2px 2px #0009)}
+html[data-theme=neptune] :is(.asset-row,.wallet-select,.wallet-address-copy,.icon-action,.bottom-nav button,.segments button,.top-tabs button){background:transparent;border:0;box-shadow:none;color:inherit}
+html[data-theme=neptune] .icon-action{color:var(--accent)}
+html[data-theme=neptune] .app-header button.icon-action{
+  background-image:var(--neptune-water),url('/assets/themes/neptune/water-glass.png'),var(--neptune-rim);
+  background-origin:padding-box,padding-box,border-box;background-clip:padding-box,padding-box,border-box;background-size:auto,cover,auto;
+  border:1.25px solid transparent;box-shadow:inset 0 0 0 2px #7af3ef44,0 2px 4px #001820;
+}
+html[data-theme=neptune] .wallet-balance{position:relative;container-type:inline-size;container-name:neptune-balance;padding:14px 15px 20px 17px;border-radius:24px;color:#e4ffff}
+html[data-theme=neptune] .wallet-balance>.top-line{position:relative;z-index:1}
+html[data-theme=neptune] .wallet-name{font-size:20px;font-weight:800}
+html[data-theme=neptune] .balance-label{font-size:11px;font-weight:400;letter-spacing:1.5px;color:#b0d9df}
+html[data-theme=neptune] .wallet-balance .balance{font-size:34px;font-weight:800;letter-spacing:0;margin-top:14px;line-height:1.2;white-space:nowrap;overflow-wrap:normal}
+html[data-theme=neptune] .balance-value{display:inline-block;white-space:nowrap}
+html[data-theme=neptune] .wallet-balance .fiat-balance{font-size:15px;font-weight:600;color:#7ef4e7;margin-top:12px}
+html[data-theme=neptune] .neptune-balance-art{position:absolute;inset:0;pointer-events:none;user-select:none;-webkit-user-select:none;--orb-size:min(120px,calc(28cqw + 9px))}
+.neptune-orb{position:absolute;right:3px;bottom:0;width:var(--orb-size);height:var(--orb-size)}
+.neptune-orb-art{display:block;width:100%;height:100%;object-fit:contain}
+.neptune-orb-logo{position:absolute;left:34%;top:19%;width:42%;height:42%;object-fit:contain}
+.neptune-balance-motto{display:none;position:absolute;right:104px;top:40px;color:#9acbcb;font:18px/.95 NeptuneScript,serif;text-align:center}
+.neptune-balance-motto>span{display:block}
+.neptune-balance-motto svg{width:9px;height:10px;margin-left:3px;fill:none;stroke:currentColor;stroke-width:.8}
+@container neptune-balance (min-width:285px){
+  html[data-theme=neptune] .neptune-balance-art{display:block}
+  html[data-theme=neptune] .wallet-balance .balance{padding-right:min(102px,calc(23.8cqw + 8px))}
+  html[data-theme=neptune] .wallet-balance .fiat-balance{padding-right:min(120px,calc(28cqw + 9px))}
+}
+@container neptune-balance (min-width:335px){.neptune-balance-motto{display:block}}
+html[data-theme=neptune] :is(.wallet-section-heading,.wallet-activity>summary,.token-hero h2,.token-hero>.balance,.token-hero>.locked-balance){padding:10px 12px;background:#072e3bf0;border:1px solid #9db5a3;border-radius:12px;box-shadow:0 2px 8px #0009}
+html[data-theme=neptune] .wallet-assets::before{border-radius:inherit}
+html[data-theme=neptune] .recipient-field .floating-input{background:transparent;border:0;box-shadow:none}
+html[data-theme=neptune] .segments button[aria-selected=true]{background:#17666d;color:#e4ffff}
+html[data-theme=neptune] .top-tabs button[aria-selected=true]{color:var(--accent)}
+html[data-theme=neptune] .app-shell{padding-bottom:0}
+html[data-theme=neptune] .bottom-nav{height:calc(124.5px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);border-radius:0;grid-template-rows:80px 42px}
+html[data-theme=neptune] .bottom-nav button{color:var(--muted)}
+html[data-theme=neptune] .bottom-nav button[aria-current=page]{color:var(--accent)}
+html[data-theme=neptune] .error{color:#ffb4b4;border-color:#a63a4a}
+html[data-theme=neptune] .diagnostic-fail{border-color:#ff8a6566}
+html[data-theme=neptune] .has-neptune-variant>.icon-default{display:none}
+html[data-theme=neptune] .has-neptune-variant>.icon-neptune{display:inline}

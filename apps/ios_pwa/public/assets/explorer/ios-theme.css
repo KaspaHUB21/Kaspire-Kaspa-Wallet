@@ -1,0 +1,8 @@
+/* iOS-only Paperwhite palette. All shared Android layout/assets are untouched. */
+:root[data-kaspire-theme=paperwhite]{--tx-in:#086348;--tx-out:#a51e2c;--surface-soft:#e4e4e4;--surface-hover:#dedede;color-scheme:light}
+:root[data-kaspire-theme=paperwhite] body{background:#ededed url('/assets/themes/paperwhite/paper-grain.svg') repeat}
+:root[data-kaspire-theme=paperwhite] .kaspa-panel{background:#f4f4f4f5;border-color:#282828;color:#181818}
+:root[data-kaspire-theme=paperwhite] .tx-status.accepted{background:#d9efe5}
+:root[data-kaspire-theme=paperwhite] img{filter:none!important}
+:root[data-kaspire-theme=paperwhite] :is(.text-lime-400,.text-green-400,.text-emerald-400){color:#086348}
+:root[data-kaspire-theme=paperwhite] :is(.text-red-400,.text-red-500,.text-rose-400){color:#a51e2c}

@@ -1,0 +1,3 @@
+import {useEffect} from 'react';
+/** Block application copy/cut paths; this is not an OS capture restriction. */
+export function useSecretSelectionBlock(enabled:boolean,blockMenu=false){useEffect(()=>{if(!enabled)return;const stop=(e:Event)=>e.preventDefault();for(const type of ['copy','cut','dragstart'])document.addEventListener(type,stop,true);if(blockMenu)document.addEventListener('contextmenu',stop,true);return()=>{for(const type of ['copy','cut','dragstart'])document.removeEventListener(type,stop,true);if(blockMenu)document.removeEventListener('contextmenu',stop,true);};},[enabled,blockMenu]);}

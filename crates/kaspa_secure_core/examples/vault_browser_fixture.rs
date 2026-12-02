@@ -4,6 +4,7 @@ use kaspa_secure_core::{
     import_private_key, vault_recovery,
 };
 use serde_json::{json, Value};
+use sha2::{Digest,Sha256};
 fn main() {
     let password = b"Vault cross-platform fixture 2026!";
     let args: Vec<String> = std::env::args().collect();
@@ -26,7 +27,9 @@ fn main() {
     let spk = kaspa_txscript::pay_to_address_script(&address);
     let funding = json!([{"address":owner,"outpoint":{"transactionId":"ab".repeat(32),"index":0},"utxoEntry":{"amount":"10000000000","blockDaaScore":"1000","isCoinbase":false,"scriptPublicKey":{"scriptPublicKey":hex::encode(spk.script())}}}]).to_string();
     let mut cases: Vec<Value> = vec![];
-    for kind in ["timeLock", "deadManSwitch"] {
+    let opening = [0x74u8; 32]; // Public deterministic test data, never wallet data.
+    let mut protected_file=String::new();
+    for (kind, protected) in [("timeLock", false), ("deadManSwitch", false), ("timeLock", true)] {
         let mut r = Request {
             action: "create".into(),
             sender: owner.clone(),
@@ -41,7 +44,7 @@ fn main() {
                 limit_daa: if kind == "timeLock" { 5000 } else { 1200 },
                 instance: "03".repeat(32),
                 name: "Cross-platform vault".into(),
-                opening_hash: None,
+                opening_hash: protected.then(||hex::encode(Sha256::digest(opening))),
             },
             amount_sompi: 100_000_000,
             current_daa: 2000,
@@ -50,6 +53,9 @@ fn main() {
             cell: None,
         };
         let review = covenant_vault::prepare(&r).unwrap();
+        if protected {
+            protected_file=vault_recovery::seal(password,&json!({"record":review["record"],"openingSecret":hex::encode(opening)}).to_string()).unwrap();
+        }
         cases.push(json!({"request":r,"review":review,"secret":secret}));
         r.cell = Some(Cell {
             covenant_id: review["covenantId"].as_str().unwrap().into(),
@@ -62,9 +68,10 @@ fn main() {
         if kind == "deadManSwitch" {
             r.action = "heartbeat".into();
             r.current_daa = 2100;
-            cases.push(
-                json!({"request":r,"review":covenant_vault::prepare(&r).unwrap(),"secret":secret}),
-            );
+            let review = covenant_vault::prepare(&r).unwrap();
+            let signed = if protected { covenant_vault::sign_with_opening(&secret,&r,review["reviewHash"].as_str().unwrap(),&opening) }
+                else { covenant_vault::sign(&secret,&r,review["reviewHash"].as_str().unwrap()) }.unwrap();
+            cases.push(json!({"request":r,"review":review,"secret":secret,"signed":signed}));
             r.action = "claim".into();
             r.sender = beneficiary.clone();
             r.current_daa = 3202;
@@ -79,9 +86,17 @@ fn main() {
             );
         }
     }
+    for case in &mut cases {
+        let request: Request = serde_json::from_value(case["request"].clone()).unwrap();
+        let secret=case["secret"].as_str().unwrap();
+        let hash=case["review"]["reviewHash"].as_str().unwrap();
+        case["signed"] = if request.action=="release" && request.terms.opening_hash.is_some() {
+            covenant_vault::sign_with_opening(secret,&request,hash,&opening)
+        } else { covenant_vault::sign(secret,&request,hash) }.unwrap();
+    }
     let record = cases[0]["review"]["record"].clone();
     println!(
         "{}",
-        json!({"cases":cases,"password":String::from_utf8_lossy(password),"record":record,"sealed":vault_recovery::seal(password,&record.to_string()).unwrap()})
+        json!({"cases":cases,"password":String::from_utf8_lossy(password),"record":record,"sealed":vault_recovery::seal(password,&record.to_string()).unwrap(),"protectedFile":protected_file})
     );
 }

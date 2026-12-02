@@ -1,4 +1,5 @@
 import type { KaspaNetwork } from "../shared/protocol";
+import {boundedResponseJson} from '../shared/boundedResponse';
 import {rocketWalletAssets, mergeRocketAssets,cachedRocketAsset} from './kasparocket';
 import {kassealHoldings,cachedKassealAsset} from './kasseal';
 import {directKronAssets, directKronTransfer} from './kronHoldings';
@@ -25,7 +26,7 @@ async function request(
       Object.assign(error,{httpStatus:response.status,retryAfterMs:Math.max(0,Number(response.headers.get('retry-after')??0)*1000)||0});
       throw error;
     }
-    return await response.json();
+    return await boundedResponseJson(response,8*1024*1024);
   } catch (error) {
     if ((error as Error)?.name === "AbortError")
       throw new Error("Live data request timed out. Try again.");

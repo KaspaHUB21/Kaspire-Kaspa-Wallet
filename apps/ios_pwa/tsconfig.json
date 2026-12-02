@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target":"ES2022", "lib":["ES2022","DOM","DOM.Iterable","WebWorker"],
+    "module":"ESNext", "moduleResolution":"Bundler", "jsx":"react-jsx",
+    "strict":true,"skipLibCheck":true,"noEmit":true,"resolveJsonModule":true,
+    "allowImportingTsExtensions":true,"allowJs":true,"types":["vite/client","node","chrome"],
+    "baseUrl":".","paths":{"kaspire-wasm":["generated/core/kaspa_secure_core.d.ts"],"kaspire-trestly-wasm":["generated/trestly/trestly_web_core.d.ts"]}
+  },
+  "include":["src","tests","vite.config.ts"]
+}

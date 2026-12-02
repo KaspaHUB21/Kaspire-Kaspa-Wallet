@@ -1,0 +1,3 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {tokenValue,priceLabel} from '../src/domain/token-value';
+test('token valuation is explicitly approximate and never treats missing data as zero',()=>{assert.equal(tokenValue('250000',3,2),500);assert.equal(tokenValue('250',0,2),500);assert.equal(tokenValue('25000000000',8,2),500);assert.equal(tokenValue(undefined,3,2),null);assert.equal(tokenValue('250',undefined,2),null);assert.equal(tokenValue('250',3,undefined),null);assert.equal(tokenValue('250',3,0),0);assert.equal(priceLabel(null,'KAS'),'Unavailable');assert.equal(priceLabel(.00000001,'KAS'),'0.00000001 KAS');});

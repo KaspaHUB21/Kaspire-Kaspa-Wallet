@@ -1,0 +1,9 @@
+node_modules/
+dist/
+generated/
+public/assets/
+public/runtime/
+artifacts/
+.env
+*.local
+.npm/

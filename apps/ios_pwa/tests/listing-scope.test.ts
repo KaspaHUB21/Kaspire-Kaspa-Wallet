@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {listingStep,advanceListing,canContinueListing} from '../vendor/apps/pwa_runtime/src/kaspacomListing';
+
+const sender='kaspa:'+'q'.repeat(61),commit='a'.repeat(64),reveal='b'.repeat(64),wallet='dummy-wallet',epoch=2;
+const operation={kind:'krc20-list',sender,recipient:sender,ticker:'KASBTC',amount:'6900000000',kaspacomPriceSompi:6400000000};
+test('only the exact existing KRC20 commit → reveal → seller chain can continue',()=>{
+ const first=listingStep('commit',operation)!;assert(first);
+ const scope=advanceListing(first,commit,wallet,epoch,180000)!;
+ const next=listingStep('reveal',{operation,commitTransactionId:commit})!;
+ assert(canContinueListing(scope,next,wallet,epoch,1));
+ for(const changed of [{...next,price:next.price+1000000},{...next,ticker:'OTHER'},{...next,seller:'kaspa:'+'p'.repeat(61)},{...next,intent:'changed amount'},{...next,parent:'c'.repeat(64)}])assert.equal(canContinueListing(scope,changed,wallet,epoch,1),false);
+ assert.equal(canContinueListing(scope,next,'another-wallet',epoch,1),false);
+ assert.equal(canContinueListing(scope,next,wallet,epoch+1,1),false);
+ assert.equal(canContinueListing(scope,next,wallet,epoch,180000),false);
+ const finalScope=advanceListing(next,reveal,wallet,epoch,180000)!;
+ const offer={profile:'kaspacom-market-v1',side:'offer',sender,tradeSummary:{action:'offer',kind:'krc20',sender,seller:sender,ticker:'KASBTC',priceSompi:operation.kaspacomPriceSompi,listingTransactionId:reveal}};
+ assert(canContinueListing(finalScope,listingStep('offer',offer),wallet,epoch,2));
+ assert.equal(advanceListing(listingStep('offer',offer)!,'d'.repeat(64),wallet,epoch,180000),undefined);
+ for(const kind of ['krc721','kns'])assert.equal(listingStep('offer',{...offer,tradeSummary:{...offer.tradeSummary,kind}}),undefined);
+ for(const action of ['buy','cancel'])assert.equal(listingStep('offer',{...offer,side:action,tradeSummary:{...offer.tradeSummary,action}}),undefined);
+});
+test('KaspaCom KRC721 continuation binds collection AND canonical token ID and never crosses marketplace profiles',()=>{
+ const nft={kind:'krc721-list',sender,recipient:sender,ticker:'21MCOVEN',tokenId:'21',amount:'',kaspacomPriceSompi:6400000000};
+ const first=listingStep('commit',nft)!;assert(first);assert.equal(first.asset,'21MCOVEN:21');
+ const scope=advanceListing(first,commit,wallet,epoch,180000)!;
+ const second=listingStep('reveal',{operation:nft,commitTransactionId:commit})!;assert(canContinueListing(scope,second,wallet,epoch,1));
+ const finalScope=advanceListing(second,reveal,wallet,epoch,180000)!;
+ const offer={profile:'kaspacom-market-v1',side:'offer',sender,tradeSummary:{kind:'krc721',action:'offer',sender,seller:sender,ticker:'21MCOVEN',tokenId:'21',priceSompi:nft.kaspacomPriceSompi,listingTransactionId:reveal}};
+ const final=listingStep('offer',offer)!;assert(canContinueListing(finalScope,final,wallet,epoch,2));
+ for(const changed of [{tokenId:'22'},{ticker:'OTHER'},{listingTransactionId:commit},{priceSompi:6500000000},{seller:'kaspa:'+'p'.repeat(61)},{action:'cancel'},{action:'buy'}])assert(!canContinueListing(finalScope,listingStep('offer',{...offer,tradeSummary:{...offer.tradeSummary,...changed}}),wallet,epoch,2));
+ for(const profile of ['nft-market-v1','generic',undefined])assert.equal(listingStep('offer',{...offer,profile}),undefined);
+ for(const tokenId of ['01','-1','18446744073709551616','not-a-token',undefined])assert.equal(listingStep('commit',{...nft,tokenId}),undefined);
+ for(const [w,e,t] of [['wrong',epoch,2],[wallet,epoch+1,2],[wallet,epoch,180000]] as const)assert(!canContinueListing(finalScope,final,w,e,t));
+ assert(!canContinueListing(advanceListing(listingStep('commit',operation)!,commit,wallet,epoch,180000),second,wallet,epoch,1));
+ assert.equal(advanceListing(final,'e'.repeat(64),wallet,epoch,180000),undefined);
+});
+test('KNS uses one exact three-step authorization, not a generic PSKT or cross-asset grant',()=>{
+ const assetId='c'.repeat(64)+'i0',otherId='d'.repeat(64)+'i0';
+ const kns={kind:'kns-list',sender,recipient:sender,assetId,amount:'',kaspacomPriceSompi:6400000000};
+ const first=listingStep('commit',kns)!;assert(first);assert.equal(first.kind,'kns');assert.equal(first.asset,assetId);
+ const scope=advanceListing(first,commit,wallet,epoch,180000)!;
+ const next=listingStep('reveal',{operation:kns,commitTransactionId:commit})!;
+ assert(canContinueListing(scope,next,wallet,epoch,1));
+ for(const changed of [{...next,asset:otherId},{...next,kind:'krc20' as const},{...next,price:next.price+1000000},{...next,parent:reveal},{...next,seller:'kaspa:'+'p'.repeat(61)},{...next,intent:'different inscription'}])assert.equal(canContinueListing(scope,changed,wallet,epoch,1),false);
+ assert.equal(canContinueListing(scope,next,'another-wallet',epoch,1),false);
+ assert.equal(canContinueListing(scope,next,wallet,epoch+1,1),false);
+ assert.equal(canContinueListing(scope,next,wallet,epoch,180000),false);
+ const finalScope=advanceListing(next,reveal,wallet,epoch,180000)!;
+ const offer={profile:'kaspacom-market-v1',side:'offer',sender,tradeSummary:{kind:'kns',action:'offer',sender,seller:sender,assetId,priceSompi:kns.kaspacomPriceSompi,listingTransactionId:reveal}};
+ const final=listingStep('offer',offer)!;assert(canContinueListing(finalScope,final,wallet,epoch,2));
+ for(const change of [{assetId:otherId},{kind:'krc721'},{action:'buy'},{action:'cancel'},{listingTransactionId:commit},{priceSompi:6500000000}])assert.equal(canContinueListing(finalScope,listingStep('offer',{...offer,tradeSummary:{...offer.tradeSummary,...change}}),wallet,epoch,2),false);
+ const krc=advanceListing(listingStep('commit',operation)!,commit,wallet,epoch,180000)!;
+ assert.equal(canContinueListing(krc,next,wallet,epoch,1),false);
+ for(const changed of [{...kns,assetId:'Bigbootybuttstuff.kas'},{...kns,recipient:'kaspa:'+'p'.repeat(61)},{...kns,assetId:undefined},{...kns,kind:'krc721-list'}])assert.equal(listingStep('commit',changed),undefined);
+ assert.equal(advanceListing(final,'e'.repeat(64),wallet,epoch,180000),undefined);
+});

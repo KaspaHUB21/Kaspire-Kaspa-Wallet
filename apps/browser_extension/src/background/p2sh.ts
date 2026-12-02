@@ -30,7 +30,7 @@ const activityPages = new Map<string, {addresses:Row[]; offsets:Map<string,numbe
 export const emptyP2shState = (): P2shState => ({ descriptor: P2SH_DESCRIPTOR, receiveCount: 0, changeCount: 0, exposed: [] });
 export const p2shKas = (raw: unknown) => formatRawTokenAmount(String(raw), 8) + ' KAS';
 export function parseP2shKas(text: string) {
-  if (!/^\d+(\.\d{1,8})?$/.test(text) || text.length > 40) throw Error('Enter a KAS amount with at most 8 decimal places.');
+  if (!/^\d+(\.\d{1,8})?$/.test(text) || text.length > 40) throw Error('Enter a positive KAS amount with at most 8 decimal places.');
   const [whole, fraction = ''] = text.split('.'), amount = BigInt(whole! + fraction.padEnd(8, '0'));
   if (amount < 10000n || amount > 2870000000000000000n) throw Error('Amount is outside the allowed range.');
   return amount.toString();
@@ -164,10 +164,11 @@ async function scan(context: P2shContext) {
 }
 async function activity(context: P2shContext, addresses: Row[], more = false) {
   const owned = new Set(addresses.map(a => a.address));
-  // Only addresses with confirmed history/outputs need an activity request.
-  const retired = new Set(context.load().exposed);
+  // Android queries every issued coordinate (including fresh unretired ones),
+  // but not the unused discovery gap. Keep all scanned addresses for netting.
+  const state=context.load();
   if(!more||!activityPages.has(context.binding)) {
-    activityPages.set(context.binding,{addresses,offsets:new Map(addresses.filter(a=>retired.has(key(a))).map(a=>[a.address,0])),transactions:new Map()});
+    activityPages.set(context.binding,{addresses,offsets:new Map(addresses.filter(a=>a.index<(a.branch===0?state.receiveCount:state.changeCount)).map(a=>[a.address,0])),transactions:new Map()});
   }
   const pager=activityPages.get(context.binding)!,{transactions}=pager;
   for (const [address,offset] of pager.offsets) {
@@ -205,7 +206,7 @@ function submissionDetail(data: any): string {
 async function resume(context: P2shContext) {
   const pending = validateP2shState(context.load()).pending;
   if (!pending) return { confirmed: false, pending: false };
-  context.progress('Checking saved payment…');
+  context.progress('Checking the saved payment…');
   if (await confirmed(context, pending)) return { confirmed: true, transactionId: pending.transactionId };
   // A previous encrypted-storage write may have failed after setting volatile
   // state. Re-commit the exact journal before EVERY possible POST, including
@@ -213,7 +214,7 @@ async function resume(context: P2shContext) {
   const durable = validateP2shState(context.load());
   if (durable.pending?.transactionId !== pending.transactionId) throw Error('The saved P2SH payment changed.');
   await context.save(durable);
-  await context.guard(); context.progress('Submitting saved payment…');
+  await context.guard(); context.progress('Submitting the signed payment…');
   let response: Response | undefined, receipt: any, submissionIssue = '';
   try {
     response = await fetch(submitEndpoint, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: pending.submitJson, signal: AbortSignal.any([AbortSignal.timeout(15000), ...(context.signal ? [context.signal] : [])]) });
@@ -244,7 +245,7 @@ async function resume(context: P2shContext) {
       }
     }
   }
-  await context.guard(); context.progress('Waiting for own-node confirmation…');
+  await context.guard(); context.progress('Waiting for confirmation from the Kaspire node…');
   const deadline = now(context) + 30000;
   while (true) {
     if (await confirmed(context, pending)) return { confirmed: true, transactionId: pending.transactionId };
@@ -274,7 +275,7 @@ async function execute(context: P2shContext, message: Row): Promise<any> {
     const snapshot = await scan(context), s = snapshot.state;
     if (s.pending) throw Error('Finish the saved payment before receiving again.');
     const available = snapshot.addresses.filter(a => a.branch === 0 && a.index < s.receiveCount && !s.exposed.includes(key(a)));
-    return { address: message.fresh || !available.length ? await issue(context, 0) : available.at(-1), state: context.load() };
+    return { balanceSompi:snapshot.balanceSompi, address: message.fresh || !available.length ? await issue(context, 0) : available.at(-1), state: context.load() };
   }
   if (message.command === 'p2shPrepare') {
     const recipient = String(message.recipient ?? '').trim();
@@ -286,7 +287,9 @@ async function execute(context: P2shContext, message: Row): Promise<any> {
     const signers = snapshot.addresses.filter(a => snapshot.utxos.some(row => row.address === a.address));
     const change = await issue(context, 1);
     const data = await read(context, `${node}/info/fee-estimate`);
-    const feeRate = Math.max(100, Number(data.priorityBucket?.feerate ?? data.normalBuckets?.[0]?.feerate ?? 100));
+    const liveFeeRate=data.priorityBucket?.feerate;
+    if(typeof liveFeeRate!=='number'||!Number.isFinite(liveFeeRate)||liveFeeRate<0)throw Error('Node fee estimate is unavailable.');
+    const feeRate = Math.max(100, liveFeeRate);
     if (!Number.isFinite(feeRate) || feeRate > 1000) throw Error('Network fee exceeds the safety limit. Try again later.');
     const request = { descriptor: P2SH_DESCRIPTOR, recipient, amountSompi: amount, ...(sendAll ? { sendAll: true } : {}), feeRate, signers, change, utxosJson: JSON.stringify(snapshot.utxos) };
     await verifyRequest(context, request);
@@ -294,7 +297,7 @@ async function execute(context: P2shContext, message: Row): Promise<any> {
     for (const [id, item] of reviews) if (item.expires <= now(context)) reviews.delete(id);
     if (reviews.size >= 32) throw Error('Too many pending P2SH reviews. Close another view first.');
     const id = crypto.randomUUID(); reviews.set(id, { binding: context.binding, request, review, expires: now(context) + 600000 });
-    return { id, review };
+    return { id, review, balanceSompi:snapshot.balanceSompi };
   }
   if (message.command === 'p2shSubmit') {
     const prepared = reviews.get(String(message.id));

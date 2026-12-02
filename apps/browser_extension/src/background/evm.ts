@@ -1,4 +1,5 @@
 import type { KaspaNetwork } from "../shared/protocol";
+import {boundedResponseJson} from '../shared/boundedResponse';
 
 export interface EvmConfig { name:string;chainId:number;rpc:string;explorerApi:string;nativeSymbol:string;wrapped:string }
 export function evmConfig(network:KaspaNetwork):EvmConfig {
@@ -10,7 +11,7 @@ let rpcId=0;
 export async function evmRpc(network:KaspaNetwork,method:string,params:unknown[]=[]){
   const config=evmConfig(network),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12_000);
   try{const response=await fetch(config.rpc,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:++rpcId,method,params}),signal:controller.signal});
-    if(!response.ok)throw new Error(`${config.name} RPC returned HTTP ${response.status}.`);const decoded=await response.json();if(decoded.error)throw new Error(String(decoded.error.message??"EVM RPC error"));return decoded.result;
+    if(!response.ok)throw new Error(`${config.name} RPC returned HTTP ${response.status}.`);const decoded=await boundedResponseJson(response);if(decoded.error)throw new Error(String(decoded.error.message??"EVM RPC error"));return decoded.result;
   }finally{clearTimeout(timer)}
 }
 export function hexBig(value:unknown){const raw=String(value??"0x0").replace(/^0x/,"");return BigInt(`0x${raw||"0"}`)}

@@ -1,0 +1,3 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {nexusActions} from '../src/components/nexus-facts';
+test('offer actions follow the native owner/buyer roles and expiry',()=>{const expiresAt=new Date(Date.now()+60000).toISOString();assert.deepEqual(nexusActions({status:'OPEN',expiresAt},true),['counter','decline','agree-to-relist']);assert.deepEqual(nexusActions({status:'OPEN',expiresAt},false),['cancel']);assert.deepEqual(nexusActions({status:'COUNTERED',expiresAt},false),['accept-counter','cancel']);assert.deepEqual(nexusActions({status:'COUNTERED',expiresAt},true),[]);assert.deepEqual(nexusActions({status:'OPEN',expiresAt:'2000-01-01T00:00:00Z'},true),[]);assert.deepEqual(nexusActions({status:'OPEN',expiresAt:'invalid'},true),[]);});

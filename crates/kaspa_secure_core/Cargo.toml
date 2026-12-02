@@ -42,7 +42,6 @@ ml-kem = { version = "=0.3.2", features = ["zeroize", "hazmat"] }
 ml-dsa = { version = "=0.1.1", features = ["zeroize"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-kusdt-kaspa = { path = "../../packages/trestly-kaspa", default-features = false }
 silverscript-v1 = { package = "silverscript-lang", git = "https://github.com/kaspanet/silverscript", rev = "3ed973335b59269293564805cc2c58a14595ec03" }
 
 [build-dependencies]

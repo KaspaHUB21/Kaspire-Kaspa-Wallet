@@ -105,13 +105,14 @@ pub fn compile(t: &Terms) -> Result<CompiledContract<'static>> {
     }).transpose()?;
     #[cfg(target_arch = "wasm32")]
     {
-        if opening.is_some() { return Err(invalid("File-bound v2 vaults require the Android native signer in this build")); }
         let beneficiary = match t.kind.as_str() {
             "timeLock" if t.beneficiary.is_empty() && t.limit_daa > 0 && t.limit_daa < 500_000_000_000 => vec![],
             "deadManSwitch" if (1200..=3_153_600_000).contains(&t.limit_daa) => address(&t.beneficiary)?.payload.to_vec(),
             _ => return Err(invalid("Invalid vault type or DAA duration")),
         };
-        return crate::vault_templates::materialize(&t.kind, &owner.payload, &beneficiary, t.limit_daa as i64, &instance);
+        return crate::vault_templates::materialize_with_opening(
+            &t.kind, &owner.payload, &beneficiary, t.limit_daa as i64, &instance, opening.as_deref(),
+        );
     }
     #[cfg(not(target_arch = "wasm32"))]
     let (source, args) = match t.kind.as_str() {

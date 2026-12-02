@@ -1,9 +1,8 @@
 //! Separate WASM instance avoids colliding SDK exports without upgrading the
-//! upstream pool SDK or changing the existing wallet signing module.
+//! upstream pool SDK or changing the existing iOS wallet signing module.
 mod keys;
 pub use keys::*;
 use keys::{derive_key,derive_address,controls_address};
-#[path = "../../kaspa_secure_core/src/secret_input.rs"]
 mod secret_input;
 use wasm_bindgen::prelude::*;
 #[path = "../../kaspa_secure_core/src/trestly.rs"]

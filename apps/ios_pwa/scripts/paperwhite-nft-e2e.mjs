@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';import {PNG} from 'pngjs';
+export async function checkPaperwhiteNftColors(page,screenshot,label,expectColor=true){
+ const before=await page.evaluate(()=>({style:document.documentElement.getAttribute('style'),theme:document.documentElement.dataset.theme,inventory:[...document.querySelectorAll('.wallet-inventory')].map(n=>n.className)}));
+ try{
+  await page.evaluate(()=>{const root=document.documentElement;root.dataset.theme='paperwhite';document.querySelectorAll('.wallet-inventory').forEach(n=>n.classList.add('inventory-open'));['accent','secondary','background','panel','line','muted'].forEach((key,i)=>root.style.setProperty('--'+key,['#181818','#555555','#ededed','#f0f0f0','#282828','#505050'][i]));});
+  if(expectColor){const dialog=page.getByRole('dialog').last();const scope=await dialog.count()?dialog:page.locator('.app-shell');await scope.locator('img[data-nft-artwork]').last().scrollIntoViewIfNeeded();}
+  await page.evaluate(async()=>{await document.fonts.ready;const scope=[...document.querySelectorAll('dialog[open]')].at(-1)??document;await Promise.all([...scope.querySelectorAll('img')].filter(img=>{const r=img.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.y<innerHeight&&r.x<innerWidth;}).map(img=>{img.loading='eager';return Promise.race([img.decode(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Visible artwork fixture did not decode')),4000))]);}));});
+  const {rects,width}=await page.evaluate(()=>({width:innerWidth,rects:[...document.querySelectorAll('img[data-nft-artwork]')].map(img=>{const r=img.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height};}).filter(r=>r.width>0&&r.height>0)}));
+  const png=PNG.sync.read(await page.screenshot()),scale=png.width/width;let nftColor=0,otherColor=0;
+  for(let y=0;y<png.height;y++)for(let x=0;x<png.width;x++){const at=(y*png.width+x)*4;if(Math.max(png.data[at],png.data[at+1],png.data[at+2])-Math.min(png.data[at],png.data[at+1],png.data[at+2])<=2)continue;const inside=rects.some(r=>x/scale>=r.x-2&&x/scale<=r.right+2&&y/scale>=r.y-2&&y/scale<=r.bottom+2);if(inside)nftColor++;else otherColor++;}
+  await screenshot(page,'paperwhite-nft-'+label);
+  if(expectColor&&nftColor<=100)console.log('NFT pixel diagnostics',JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('img')].map(img=>({src:img.src,nft:img.dataset.nftArtwork,natural:img.naturalWidth,box:img.getBoundingClientRect().toJSON(),filters:(()=>{const out=[];for(let n=img;n;n=n.parentElement)out.push({tag:n.tagName,cls:n.className,filter:getComputedStyle(n).filter});return out;})()})))));
+  assert.equal(otherColor,0,'Only NFT art may contain color in Paperwhite: '+label);if(expectColor)assert(nftColor>100,'Actual NFT pixels retain their original color: '+label);else assert.equal(nftColor,0,'Non-NFT token logos must remain monochrome');
+  console.log('Paperwhite NFT original-color pixels verified: '+label+'; non-NFT pixels achromatic.');
+ }finally{await page.evaluate(before=>{const root=document.documentElement;if(before.style===null)root.removeAttribute('style');else root.setAttribute('style',before.style);root.dataset.theme=before.theme;document.querySelectorAll('.wallet-inventory').forEach((n,i)=>n.className=before.inventory[i]);},before);}
+}

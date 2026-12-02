@@ -1,0 +1,36 @@
+/* Exact artwork windows from the supplied 591x1280 reference, with real native
+   controls between them. No opacity wash, blend mode, canvas or hit transforms. */
+html[data-lock-screen=true],html[data-lock-screen=true] body,html[data-lock-screen=true] #root{background:#000d10;color:#f5fbfb;color-scheme:dark}
+.lock-screen{--accent:#54fff0;--secondary:#a9fff8;--background:#000d10;--panel:#00262c;--line:#54c6c3;--muted:#c5dbda;--text:#f5fbfb;width:100%;min-height:100svh;margin:0;background:#000d10;color:#f5fbfb;font:400 16px/1.4 KaspireRoboto,-apple-system,BlinkMacSystemFont,sans-serif;color-scheme:dark;overflow-x:clip}
+.lock-shell{width:min(100%,480px);min-height:100svh;margin:0 auto;padding:max(40px,env(safe-area-inset-top)) max(26px,env(safe-area-inset-right)) 0 max(26px,env(safe-area-inset-left));display:flex;flex-direction:column;align-items:center}
+.lock-wordmark{display:block;width:calc(100% + 52px);height:auto;flex:none;margin:0;pointer-events:none;user-select:none}
+/* y=134..540: only the logo, clouds and mountain, never screenshot controls.
+   134/(1280-406) positions this source window at any viewport width. */
+.lock-mountain{width:calc(100% + 52px);height:auto;aspect-ratio:591/406;flex:none;margin:0;background:url('/assets/branding/lock-reference-v2.jpg') center 15.33180778%/100% auto no-repeat;pointer-events:none}
+.lock-auth{position:relative;width:100%;margin:0;text-align:center}
+.lock-face-icon{width:36px;height:36px;flex:none;display:block}
+.lock-screen h1{font:700 clamp(30px,9.23vw,36px)/1.12 KaspireRoboto,-apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.1px;margin:0 0 8px;color:#f7fdfd;text-shadow:0 0 13px #49fce235,0 1px 2px #000}
+.lock-screen .lock-subtitle{color:#c5dbda;font-size:clamp(15px,4.24vw,16.5px);line-height:1.4;margin:0 0 18px}
+html[data-theme] .lock-screen button{font-family:inherit;font-size:20px;font-weight:600;line-height:1.2;min-height:52px;width:100%;padding:11px 18px;border:2px solid #5be9e4;border-radius:30px;color:#f3fbfb;background:#00262c;box-shadow:0 0 12px #10dcd229,inset 0 0 10px #13ebdf0d;text-shadow:none;background-blend-mode:normal;touch-action:manipulation}
+html[data-theme] .lock-screen button.lock-biometric{display:flex;align-items:center;justify-content:center;gap:18px;min-height:54px;padding:9px 18px;background:linear-gradient(180deg,#91fff7 0%,#24eddf 60%,#09c6b8 100%);border:2px solid #b0fffa;color:#001a1b;box-shadow:0 0 22px #18fff68f,inset 0 0 0 1px #c5ffff;font-weight:700;font-size:20px}
+.lock-biometric .lock-face-icon{width:32px;height:32px}
+.lock-divider{display:flex;align-items:center;gap:18px;font-size:16px;line-height:20px;margin:12px 12px 14px;color:#d7e6e4}
+.lock-divider span{height:1px;flex:1;background:linear-gradient(90deg,transparent,#42f1da80)}
+.lock-divider span:last-child{background:linear-gradient(90deg,#42f1da80,transparent)}
+.lock-screen .lock-pin-field{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:0 4px 0 18px;min-height:52px;border:1.5px solid #62babb;border-radius:28px;background:#002329f5;color:#e4f4f4;text-align:left}
+.lock-pin-field>.ui-icon{width:24px;height:24px;flex:none;color:#daeeee}
+.lock-screen .lock-pin-field input{min-width:0;width:100%;height:49px;min-height:49px;padding:10px 0;border:0;border-radius:0;color:#fff;background:transparent;font:400 clamp(14px,4.24vw,16.5px)/1.4 KaspireRoboto,-apple-system,BlinkMacSystemFont,sans-serif}
+.lock-pin-field input::placeholder{color:#c2d8d8;opacity:1}
+html[data-theme] .lock-screen button.lock-visibility{display:grid;place-items:center;flex:0 0 44px;width:44px;min-height:44px;height:44px;padding:9px;border:0;border-radius:50%;background:transparent;color:#e0f5f4;box-shadow:none}
+.lock-visibility .ui-icon{width:26px;height:26px}
+.lock-screen button:focus-visible,.lock-screen input:focus-visible{outline:2px solid #b3fff8;outline-offset:3px}
+.lock-screen .error.card{background:#2b121bf2;color:#ffc4cb;border:1px solid #bd6174;box-shadow:none;font:400 14px/1.5 KaspireRoboto,-apple-system,BlinkMacSystemFont,sans-serif;text-align:left;margin:14px 0 0}
+.lock-screen form[aria-busy=true]{opacity:.8}
+.lock-update-row{display:flex;justify-content:flex-end;width:100%;margin:0 0 6px}
+html[data-theme] .lock-screen button.lock-update{display:flex;align-items:center;gap:8px;width:auto;min-height:44px;padding:8px 14px;background:#00262c;font-size:14px;color:#a4fff4;border:1px solid #54fff0;box-shadow:none}
+.lock-update .ui-icon{width:20px;height:20px}
+.lock-starting{color:#c5dbda;padding:15px 0}
+/* y=1020..1280: the reference's untouched lower landscape. Its native dark
+   transition is retained without masking or placing text in a bitmap. */
+.lock-trail{width:calc(100% + 52px);height:auto;min-height:0;aspect-ratio:591/260;flex:0 0 auto;margin-top:auto;background:url('/assets/branding/lock-reference-v2.jpg') center bottom/100% auto no-repeat;pointer-events:none}
+@media(max-height:600px){.lock-shell{padding-top:max(20px,env(safe-area-inset-top))}}

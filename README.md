@@ -1,33 +1,35 @@
-# Kaspire — Kaspa Wallet for Android and the Browser
+# Kaspire — Kaspa Wallet for Android, iOS and the Browser
 
 Kaspire is an open-source, self-custody Kaspa wallet available as a native
-Android app and a Chromium browser extension. Both products cover the Kaspa
-ecosystem from one repository and use the project's Rust security core for
-key derivation, transaction validation and signing. Remote APIs may provide
-blockchain data, but they cannot decide what the wallet signs.
+Android app, an iPhone and iPad Home Screen web app (PWA), and a Chromium
+browser extension. All three use Kaspire's Rust security core, compiled to
+native code on Android and to WebAssembly on iOS and in the extension.
 
 > **Core principle:** Network services may provide data, but they are never
 > trusted to decide what the wallet signs.
 
 The Android app supports Android 11 through Android 16 on ARM64 and ARMv7
-phones, tablets and foldables. The Manifest V3 extension runs in Chrome and
-compatible Chromium browsers. The app connects to mobile and desktop dApps
-through encrypted WalletConnect v2 sessions; the extension exposes the
-permissioned `window.kaspire` provider directly to websites.
+phones, tablets and foldables. The iOS PWA requires iOS/iPadOS 18 or later and
+runs from the Home Screen, not the App Store. The Manifest V3 extension runs in
+Chrome and compatible Chromium browsers. Android and iOS connect to external
+dApps through WalletConnect v2; the extension provides the permissioned
+`window.kaspire` API to websites.
 
 ## Project links
 
 - Website: [kaspire.kaslab.space](https://kaspire.kaslab.space)
 - Security deep dive:
   [Inside Kaspire](https://kaspire.kaslab.space/security/inside-kaspire)
-- Android dApp integration:
-  [Kaspire App Developer Guide](https://kaspire.kaslab.space/developers)
+- Android and iOS dApp integration:
+  [Kaspire Developer Guide](https://kaspire.kaslab.space/developers) ·
+  [Manual iOS pairing](https://kaspire.kaslab.space/developers#ios)
 - Browser dApp integration:
   [Kaspire Extension Developer Guide](https://kaspire.kaslab.space/developers/extension)
 - Privacy policy:
   [kaspire.kaslab.space/privacy](https://kaspire.kaslab.space/privacy)
 - Download:
   [kaspire.kaslab.space/#download](https://kaspire.kaslab.space/#download)
+- Install on iPhone or iPad: [ios.kaspire.me](https://ios.kaspire.me/)
 - WalletConnect protocol:
   [docs/walletconnect_protocol/README.md](docs/walletconnect_protocol/README.md)
 - KaspaCom provider profile and evidence procedure:
@@ -40,19 +42,38 @@ permissioned `window.kaspire` provider directly to websites.
 
 ## Current releases
 
-- Android app: **0.11.71**, build **216**
+- Android app: [**0.11.141**, build **289**](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/releases/tag/v0.11.141)
 - Android package: `space.kaspire.wallet`
-- Browser extension package: **0.5.27** (ZIP availability is separate from Chrome Web Store approval)
-- App networks: **Kaspa Layer 1 (Mainnet), TN10, Kasplex L2 and Igra L2**
-- Extension networks: **Kaspa Layer 1 (Mainnet), TN10, Kasplex L2 and Igra L2**
+- iOS PWA: [**0.2.63**](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/releases/tag/ios-v0.2.63) · [official release source](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/tree/ios-v0.2.63/apps/ios_pwa)
+- Browser extension package: [**0.5.34**](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/releases/tag/extension-v0.5.34) (ZIP availability is separate from Chrome Web Store approval)
+- Wallet networks: **Kaspa Layer 1 (Mainnet), TN10, Kasplex L2 and Igra L2**;
+  supported operations depend on the platform and network.
 - License: [Apache-2.0](LICENSE)
 
-Android 0.11.71 enables independently verified KasForge 3.3 order swaps on
-**Testnet 10 only**, with saved same-byte recovery and locally built cancellation.
-It handles empty/identically repeated Rocket cell hints without counting or
-signing them twice, and adds Braid token search and copyable covenant IDs.
-Both Android update routes remain supported. Extension 0.5.27, Windows and iOS
-packages are unchanged. See [Android 0.11.71 notes](docs/release-v0.11.71.md).
+## Kaspire on iPhone and iPad
+
+1. Open [ios.kaspire.me](https://ios.kaspire.me/) in Safari.
+2. Choose **Share → Add to Home Screen**, leave **Open as Web App** enabled if
+   shown, and tap **Add**.
+3. Open Kaspire from its new Home Screen icon. The Safari tab shows the
+   installation instructions; the installed web app opens the wallet.
+
+The iOS wallet supports local wallet creation and recovery, KAS and supported
+asset transfers, K-Agora, swaps, Covenant Vaults, and the Kaspire Explorer.
+The Explorer combines native transactions and indexed KCC20 activity in
+**All**, with a separate KCC20 view. The encrypted wallet vault lives on the
+device. A wallet password is supported; Face ID/passkey unlock additionally
+requires a compatible WebAuthn PRF provider.
+
+**For dApp developers:** Unlike Android, the iOS web app does not open from
+an automatic pairing link and does not inject a browser wallet provider.
+Display the raw WalletConnect v2 `wc:` URI with a copy control. The user opens
+Kaspire from the Home Screen, pastes the URI and reviews the connection. Wait
+for session approval, not merely for the copy action, before requesting a
+separate login signature or transaction. See the
+[iOS developer guide](https://kaspire.kaslab.space/developers#ios).
+
+## Selected older release highlights
 
 Android 0.11.69 adds themed **25% / 50% / 75% / MAX** sell presets for KaspaRocket,
 Kasseal and KRON, with exact integer-unit calculations, decimal-aware inputs and
@@ -122,6 +143,7 @@ HUB21 Toolbox; dot.k Market is available exclusively through K-Agora.
 | Platform | Connection model | Local security boundary |
 | --- | --- | --- |
 | Android app | WalletConnect v2, verified App Links and QR pairing | Rust/JNI, Android Keystore or StrongBox, biometric/device authorization |
+| iOS PWA | Manual WalletConnect v2 pairing from the installed Home Screen web app | Dedicated wallet worker, Rust/WASM, encrypted IndexedDB vault, optional WebAuthn PRF unlock |
 | Browser extension | Injected `window.kaspire` provider with per-origin approval | Packaged Rust/WASM core and an Argon2id-encrypted extension vault |
 
 ## Features
@@ -186,7 +208,7 @@ HUB21 Toolbox; dot.k Market is available exclusively through K-Agora.
 - Detailed transaction activity
 - UTXO counting and compounding
 - KIP-5 personal-message signatures
-- WalletConnect v2 for mobile and desktop dApps in the Android app
+- WalletConnect v2 for external dApps in the Android app and iOS PWA
 - Direct reviewed WalletConnect KRC-721 commit/reveal transfers for NFT escrow
   and marketplace listings
 - Built-in WalletConnect QR scanner and active-session manager in the app
@@ -239,6 +261,12 @@ vault. Its persistent wallet data is encrypted with an Argon2id-derived key and
 AES-256-GCM. Decrypted wallet material exists only while the extension session
 is unlocked; websites receive accounts and explicitly approved results through
 the bounded provider API, never direct vault access.
+
+On iOS, the installed web app uses a dedicated worker and Rust/WASM for
+wallet operations. IndexedDB holds the encrypted vault (Argon2id and
+AES-256-GCM); optional passkey unlock uses WebAuthn PRF with origin binding.
+This is a web security boundary, not Android Keystore or a native Secure Enclave
+integration. Code running on a compromised wallet origin can still be dangerous.
 
 ## 1. Secure seed generation
 
@@ -640,6 +668,7 @@ window.kaspire  ── site requests ────► origin approval + transacti
 ```text
 apps/mobile_flutter/             Flutter Android app
 apps/browser_extension/          Manifest V3 browser wallet
+apps/ios_pwa/                    React iOS PWA (official iOS release tag)
 crates/kaspa_secure_core/        Native wallet and signing core
 crates/silverscript_lang/        Vendored SilverScript compiler
 docs/security_invariants/        Release-blocking security rules
@@ -655,6 +684,13 @@ website/                         Website source
 ---
 
 # Build
+
+## iOS PWA
+
+Use the [`ios-v0.2.63` source tag](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/tree/ios-v0.2.63)
+and the [iOS build and verification instructions](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/blob/ios-v0.2.63/apps/ios_pwa/README.md).
+The tag preserves the build inputs for the live release without replacing
+Android or extension inputs on `main`.
 
 ## Android requirements
 

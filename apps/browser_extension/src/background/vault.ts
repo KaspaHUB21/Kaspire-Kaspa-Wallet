@@ -61,7 +61,7 @@ export async function decryptVault(vault: EncryptedVault|undefined, password: st
   catch { throw new Error("Incorrect password or damaged vault."); }
 }
 
-export async function createPortableBackup(password:string,payload:unknown):Promise<PortableBackup>{
+export async function createPortableBackup(password:string,payload:unknown,maxBase64Bytes=MAX_BACKUP_BASE64_BYTES):Promise<PortableBackup>{
   if(password.length<12)throw new Error("Use at least 12 characters.");
   const salt=crypto.getRandomValues(new Uint8Array(32)),iv=crypto.getRandomValues(new Uint8Array(12));
   const address=String((payload as {address?:unknown})?.address??"").trim();
@@ -69,12 +69,12 @@ export async function createPortableBackup(password:string,payload:unknown):Prom
   const encryptionKey = await key(password,salt,3);
   const plaintext = encoder.encode(JSON.stringify(payload));
   let ciphertext: ArrayBuffer;
-  try { ciphertext = await crypto.subtle.encrypt({name:"AES-GCM",iv},encryptionKey,plaintext); }
+  try { if(Math.ceil((plaintext.length+16)/3)*4>maxBase64Bytes)throw Error('Backup exceeds its safe restore limit. Existing data was preserved.');ciphertext = await crypto.subtle.encrypt({name:"AES-GCM",iv},encryptionKey,plaintext); }
   finally { plaintext.fill(0); }
   return{format:"kaspire-backup-v3",kdf:"argon2id-v19",memoryKiB:65536,iterations:4,parallelism:1,address,salt:b64(salt),iv:b64(iv),ciphertext:b64(new Uint8Array(ciphertext))};
 }
 
-export async function decryptPortableBackup(backup:PortableBackup,password:string):Promise<Record<string,unknown>>{
+export async function decryptPortableBackup(backup:PortableBackup,password:string,maxBase64Bytes=MAX_BACKUP_BASE64_BYTES):Promise<Record<string,unknown>>{
   const version=backup?.format==="kaspire-backup-v3"?3:backup?.format==="kaspire-backup-v2"?2:backup?.format==="kaspire-backup-v1"?1:0;
   const valid=version===3
     ? backup?.kdf==="argon2id-v19"&&backup?.memoryKiB===65536&&backup?.iterations===4&&backup?.parallelism===1
@@ -82,7 +82,7 @@ export async function decryptPortableBackup(backup:PortableBackup,password:strin
       ? backup?.kdf==="argon2id-v19"&&backup?.memoryKiB===32768&&backup?.iterations===3&&backup?.parallelism===1
       : version===1&&backup?.kdf==="pbkdf2-sha256"&&backup?.iterations===600000;
   if(!valid)throw new Error("Unsupported Kaspire backup parameters.");
-  if(typeof backup.salt!=="string"||typeof backup.iv!=="string"||typeof backup.ciphertext!=="string"||backup.salt.length>128||backup.iv.length>128||backup.ciphertext.length>MAX_BACKUP_BASE64_BYTES)throw new Error("Backup is too large.");
+  if(typeof backup.salt!=="string"||typeof backup.iv!=="string"||typeof backup.ciphertext!=="string"||backup.salt.length>128||backup.iv.length>128||backup.ciphertext.length>maxBase64Bytes)throw new Error("Backup is too large.");
   const salt=unb64(backup.salt),iv=unb64(backup.iv),ciphertext=unb64(backup.ciphertext);if(salt.length!==32||iv.length!==12||ciphertext.length<16)throw new Error("Damaged Kaspire backup.");
   try{const decryptionKey=version===1?await legacyKey(password,salt):await key(password,salt,version as 2|3);const plaintext=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv},decryptionKey,ciphertext));try{return JSON.parse(decoder.decode(plaintext))}finally{plaintext.fill(0)}}
   catch{throw new Error("Incorrect password or damaged backup.")}

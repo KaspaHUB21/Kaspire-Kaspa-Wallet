@@ -11,7 +11,7 @@ export const secretArguments: Readonly<Record<string, readonly number[]>> = Obje
   deriveBackupKey: [0], deriveBackupKeyV3: [0], signTransaction: [0],
   signEvmTransaction: [0], signPersonalMessage: [0], signPskt: [0], signReveal: [0],
   signKcc20Transfer: [0], signKcc20Plan: [0], signPolicyTransaction: [0], signWyrmGenesis: [0],
-  signWyrmTransition: [0], signCovenantVault: [0],
+  signWyrmTransition: [0], signCovenantVault: [0], signProtectedVault: [0], signTrestly: [0],
 });
 
 export function secureCore<T extends object>(raw: T, memory: WebAssembly.Memory): T {

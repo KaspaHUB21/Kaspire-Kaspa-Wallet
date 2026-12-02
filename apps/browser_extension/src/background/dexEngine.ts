@@ -1,4 +1,3 @@
-import {nativeSwapResponse} from './nativeSwapResponse';
 import {KCC20_PROGRAMS} from '../shared/kcc20Programs';
 export type DexVenue='braid'|'kforge'|'kasforge'|'trestly';
 export type DexContext={address:string;network:'mainnet'|'testnet-10';signal?:AbortSignal;
@@ -74,10 +73,10 @@ async function host(capability:string,message:any){
     if(job.readonly&&method==='POST'&&!(job.action==='notes'&&new URL(url).pathname.endsWith('/notes')))throw Error('Read-only DEX operation cannot submit a trade.');
     const encoded=String(body.body??'');if(encoded.length>4000000)throw Error('DEX request too large.');
     if(nativeSubmit){const data=JSON.parse(new TextDecoder().decode(unbase64(encoded)));if(!c.trestly||Object.keys(data).sort().join(',')!=='transactionId,transactionJson')throw Error('Invalid native swap submission.');await c.trestly.beforeSubmit(data.transactionId,data.transactionJson);}
-    const target=url;
+    const target=native&&u.origin==='https://kaspire.kaslab.space'&&u.pathname.startsWith('/api/native-kusdt/')?new URL('/native-kusdt/'+u.pathname.slice('/api/native-kusdt/'.length),globalThis.location.origin).href:url;
     const response=await fetch(target,{method,redirect:'error',credentials:'omit',cache:'no-store',headers:{accept:'application/json',...(method==='POST'?{'content-type':'application/json'}:{})},...(method==='POST'?{body:unbase64(encoded)}:{}),signal:AbortSignal.any([AbortSignal.timeout(45000),...(c.signal?[c.signal]:[])])});
-    let bytes=new Uint8Array(await response.arrayBuffer());if(bytes.length>4000000)throw Error('DEX response too large.');await c.guard();
-    if(native&&response.ok)bytes=nativeSwapResponse(url,bytes);
+    const bytes=new Uint8Array(await response.arrayBuffer());if(bytes.length>4000000)throw Error('DEX response too large.');await c.guard();
+    if(native&&response.ok)JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes),(_,value)=>{if(typeof value==='number'&&(!Number.isFinite(value)||Number.isInteger(value)&&!Number.isSafeInteger(value)))throw Error('Native swap data exceeds exact browser integer range. Nothing was signed.');return value;});
     const headers:Record<string,string>={};response.headers.forEach((value,key)=>{headers[key]=value;});
     return {status:response.status,body:bytes64(bytes),headers};
   }

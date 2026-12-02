@@ -1,0 +1,35 @@
+import {useEffect,useRef,useState} from 'react';
+import {wallet} from '../security/client';
+import {Button,Card,Copy,Details,ErrorBox,Field,Image,Modal,Tabs,TechnicalDetails} from '../components/ui';
+import {Icon} from '../components/icon';
+import {formatAmount} from '../domain/amount';
+import {nativeBalance,nativeSwapReview} from '../domain/trestly';
+type Row=Record<string,any>;
+export default function TrestlySwap({onBack}:{onBack:()=>void}){
+ const [side,setSide]=useState('buy'),[amount,setAmount]=useState(''),[quote,setQuote]=useState<Row>(),[plan,setPlan]=useState<Row>(),[pending,setPending]=useState<Row>(),[receipt,setReceipt]=useState<Row>(),[loaded,setLoaded]=useState(false),[balance,setBalance]=useState<Row>(),[balanceLoading,setBalanceLoading]=useState(false),[balanceError,setBalanceError]=useState<unknown>(),[error,setError]=useState<unknown>(),[busy,setBusy]=useState(false);
+ const mounted=useRef(true),revision=useRef(0),balanceRevision=useRef(0),running=useRef(false);
+ const call=(action:string,args:Row={})=>wallet.call('dex',{venue:'trestly',action,args},600000);
+ async function loadContext(){try{const value=await call('context');if(mounted.current){setPending(value.pending??undefined);setReceipt(value.last??undefined);setLoaded(true);}}catch(e){if(mounted.current)setLoaded(false);throw e;}}
+ async function loadBalance(){const turn=++balanceRevision.current;setBalanceLoading(true);setBalanceError(undefined);try{const value=nativeBalance(await call('balance'));if(mounted.current&&turn===balanceRevision.current)setBalance(value);}catch(e){if(mounted.current&&turn===balanceRevision.current)setBalanceError(e);}finally{if(mounted.current&&turn===balanceRevision.current)setBalanceLoading(false);}}
+ async function run(work:()=>Promise<void>){if(running.current)return;running.current=true;setBusy(true);setError(undefined);try{await work();}catch(e){if(mounted.current)setError(e);}finally{if(mounted.current)setBusy(false);running.current=false;}}
+ useEffect(()=>{mounted.current=true;void run(loadContext);return()=>{mounted.current=false;revision.current++;balanceRevision.current++;};},[]);
+ useEffect(()=>{if(side==='sell'&&loaded&&!pending)void loadBalance();return()=>{balanceRevision.current++;};},[side,loaded,!!pending]);
+ async function refresh(){revision.current++;setQuote(undefined);setPlan(undefined);await loadContext();if(side==='sell')await loadBalance();}
+ async function submit(action:'submit'|'resume',id?:string){try{const value=await call(action,id?{id}:{});if(mounted.current){setReceipt(value);setQuote(undefined);setAmount('');}}finally{if(mounted.current){await loadContext();if(side==='sell')await loadBalance();}}}
+ const maxEnabled=!!balance&&balance.complete&&BigInt(balance.maximumRaw)>0n&&!balanceLoading&&!balanceError&&!busy;
+ return <><div className="actions"><Button className="secondary" disabled={busy} onClick={onBack}>← All DEXs</Button><Button className="secondary" aria-label="Refresh KAS / kUSDT" disabled={busy} onClick={()=>void run(refresh)}>Refresh</Button></div>
+ <Card><div className="asset-row"><Image src="/assets/browser/trestly.svg" alt="Trestly"/><div className="grow"><h2>KAS ↔ kUSDT</h2><p>Trestly KasPool · Kaspa Layer 1</p><p>Native swap · no dApp connection</p></div></div></Card>
+ <ErrorBox error={error}/>{busy&&<p role="status">Checking pool and wallet coins on the Kaspa node…</p>}
+ {!loaded&&!busy&&<Button className="secondary full-action" onClick={()=>void run(refresh)}>Retry loading saved swaps</Button>}
+ {pending?<Card><h3>Saved swap · check status</h3><p>Keep the same signed transaction until its result is confirmed. Do not create another swap.</p><p className="mono break">{pending.transactionId}</p><Button className="full-action" disabled={busy} onClick={()=>void run(()=>submit('resume'))}>Check / resend saved swap</Button></Card>:loaded&&<>
+ <Tabs values={[{id:'buy',label:'Buy kUSDT'},{id:'sell',label:'Sell kUSDT'}]} value={side} disabled={busy} onChange={value=>{revision.current++;setSide(value);setAmount('');setQuote(undefined);setPlan(undefined);setReceipt(undefined);setError(undefined);}}/>
+ {side==='sell'&&<Card><p role="status">{balanceLoading?'Checking kUSDT balance…':balanceError?'kUSDT balance unavailable':balance?(balance.complete?'Available: ':'Verified available: ')+formatAmount(balance.verifiedRaw,6)+' kUSDT':'kUSDT balance unavailable'}</p>{balance&&(balanceLoading||!!balanceError)&&<p>Last verified: {formatAmount(balance.verifiedRaw,6)} kUSDT</p>}{balance&&!balance.complete&&<p>Some token cells could not be verified. This is not a zero balance. MAX is unavailable until verification is complete.</p>}{balance&&BigInt(balance.verifiedRaw)>BigInt(balance.maximumRaw)&&<p>Your balance spans multiple token cells. MAX uses the largest verified cell: {formatAmount(balance.maximumRaw,6)} kUSDT. Larger swaps require consolidation first.</p>}<ErrorBox error={balanceError}/><Button className="secondary" disabled={balanceLoading||busy} onClick={()=>void loadBalance()}>Refresh balance</Button></Card>}
+ <div className="native-swap-input"><Field label={side==='buy'?'You pay KAS':'You pay kUSDT'} inputMode="decimal" autoComplete="off" value={amount} disabled={busy} onChange={e=>{revision.current++;setAmount(e.target.value.replaceAll(',','.'));setQuote(undefined);setPlan(undefined);}}/>{side==='sell'&&<Button className="secondary" disabled={!maxEnabled} onClick={()=>{revision.current++;setAmount(balance!.maximumAmount);setQuote(undefined);}}>MAX</Button>}</div>
+ <Button className="secondary full-action" disabled={busy||!amount} onClick={()=>void run(async()=>{const turn=revision.current,value=await call('quote',{side,amount});if(mounted.current&&turn===revision.current)setQuote(value);})}>{quote?'Refresh quote':'Get live quote'}</Button>
+ {quote&&<><Card><h3>Live quote</h3><Details value={nativeSwapReview(quote.review)}/></Card><Button className="full-action" disabled={busy} onClick={()=>void run(async()=>{setPlan(await call('prepare',{id:quote.id}));})}><Icon kind="shield"/>Review swap</Button></>}
+ </>}
+ {receipt?.status==='confirmed'&&!pending&&<Card><h3>Swap confirmed</h3><Details value={nativeSwapReview(receipt.review)}/><p>Actual network fee: {formatAmount(receipt.feeSompi,8)} KAS</p><p className="mono break">{receipt.transactionId}</p><Copy value={receipt.transactionId} label="Copy transaction ID"/></Card>}
+ <p className="muted">kUSDT is backed through Trestly’s USDT bridge. This swap stays on Kaspa L1; it does not bridge to Ethereum or BNB Chain.</p>
+ {plan&&<Modal title="Review KAS / kUSDT swap" onClose={()=>setPlan(undefined)}><Card><Details value={nativeSwapReview(plan.review)}/></Card>{plan.review.side==='buy'&&<p>The additional 1.5 KAS is recoverable token storage, not a fee.</p>}<p>The pool fee is already included. This approval is bound to the exact pool state and quoted output. A changed pool requires a new quote and review.</p><TechnicalDetails value={plan.review}/><Button className="full-action" disabled={busy} onClick={()=>{const id=plan.id;setPlan(undefined);void run(()=>submit('submit',id));}}>Confirm swap</Button></Modal>}
+ </>;
+}

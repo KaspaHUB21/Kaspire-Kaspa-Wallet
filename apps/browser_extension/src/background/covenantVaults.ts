@@ -1,4 +1,5 @@
 import { core } from './core';
+import {boundedResponseText} from '../shared/boundedResponse';
 import { broadcastKcc20 } from './api';
 import { formatRawTokenAmount } from '../shared/tokenAmount';
 
@@ -46,7 +47,7 @@ export async function vaultGet(path: string, missing = false, signal?: AbortSign
   const response = await fetch(node + path, { signal: AbortSignal.any([AbortSignal.timeout(20000), ...(signal ? [signal] : [])]), cache: 'no-store' });
   if (missing && response.status === 404) return null;
   if (!response.ok) throw Error(`The Kaspire node is unavailable (${response.status}). Saved vaults remain safe.`);
-  const text = await response.text();
+  const text = await boundedResponseText(response,8*1024*1024);
   if (text.length > 8 * 1024 * 1024) throw Error('Node response too large.');
   return parseVaultJson(text);
 }

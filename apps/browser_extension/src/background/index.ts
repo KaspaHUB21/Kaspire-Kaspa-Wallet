@@ -1,9 +1,5 @@
-import { loadState, saveState, setCurrencyPreference } from "./state";
-import {psktTokenDetails} from '../shared/psktTokenReview';
+import { loadState, saveState } from "./state";
 import {runDexEngine,sharedDexAssets,type DexContext,type DexVenue} from './dexEngine';
-import {nativeSwapContext,nativeReviewDetails,type NativeSignature} from './nativeSwap';
-import {nativePoolCore} from './nativePoolCore';
-import {nativeSwapBackup,restoreNativeSwapBackup} from './nativeSwapBackup';
 import {kassealTokens,kassealHoldings,kassealQuote,prepareKasseal,submitKasseal,resumeKasseal,clearKassealReviews,type KassealContext,type KassealState} from './kasseal';
 import { core } from "./core";
 import { exclusiveRocket, rocketPendingInfo, requireFreshRocketSwap, resumeRocketSwap,
@@ -166,7 +162,6 @@ interface VaultWallet {
   rocketSwaps?: Record<string, RocketRecoveryState>;
   kassealSwaps?: Record<string, KassealState>;
   dexEngineStore?: Record<string,string>;
-  nativeSwapSignatures?:Record<string,NativeSignature>;
 }
 interface VaultPayload {
   version: 2;
@@ -272,7 +267,6 @@ interface ApprovalView {
   rawJson?: unknown;
   recoveryCode?: string;
   unlockOnly?: boolean;
-  preparing?: boolean;
 }
 const approvals = new Map<
   string,
@@ -430,9 +424,7 @@ async function walletCommand(
     if(!['mainnet','testnet-10'].includes(state.network)||!state.selectedAddress)throw Error('Select a Kaspa wallet first.');
     const venue=String(message.venue) as DexVenue,action=String(message.action),address=state.selectedAddress,network=state.network as 'mainnet'|'testnet-10';
     const entry=state.addresses.find(a=>a.address===address),wallet=sessionVault?.wallets.find(w=>w.id===entry?.walletId),generation=sessionGeneration,revision=nftContextRevision;
-    const native=venue==='trestly';
-    if(native&&network!=='mainnet')throw Error('KAS / kUSDT native swaps require Kaspa Mainnet.');
-    const readOnly=['tokens','assets','portfolio','saved','info','notes','context','balance',...(native?['quote','prepare']:[])].includes(action);
+    const readOnly=['tokens','assets','portfolio','saved','info','notes','context'].includes(action);
     // Display discovery survives popup closure and can be joined by a reopened
     // view. Signing/recovery remain bound to their live approval surface.
     const dexSignal=action==='assets'?undefined:operationSignal;
@@ -447,7 +439,6 @@ async function walletCommand(
       read:async key=>{await guard();return wallet?.dexEngineStore?.[key]??null;},
       write:async(key,value)=>{await guard();if(!wallet||!sessionVault)throw Error('Unlock the recovery wallet.');
         const old=wallet.dexEngineStore?.[key];wallet.dexEngineStore??={};if(value===null)delete wallet.dexEngineStore[key];else wallet.dexEngineStore[key]=value;
-        if(native&&new TextEncoder().encode(JSON.stringify(sessionVault)).length>2_000_000){if(old===undefined)delete wallet.dexEngineStore[key];else wallet.dexEngineStore[key]=old;throw Error('Native recovery storage is full. The original signature remains preserved. Keep your encrypted backup.');}
         try{await persistVault(guard);await guard();}catch(e){if(old===undefined)delete wallet.dexEngineStore[key];else wallet.dexEngineStore[key]=old;throw e;}},
       prepare:async request=>{await guard();const review=JSON.parse((await core()).preparePskt(JSON.stringify(request)));await guard();return review;},
       sign:async(request,hash)=>{await guard();if(!wallet||!entry)throw Error('Unlock a signing wallet.');
@@ -468,27 +459,6 @@ async function walletCommand(
         for(const saved of Object.values(wallet?.dexEngineStore??{}))if(saved.includes(id)&&contains(JSON.parse(saved)))found=true;
         if(!found)throw Error('Only exact, durably saved DEX recovery bytes may be broadcast.');return broadcastKcc20(raw,id);},
     };
-    if(native){
-      const rawWrite=context.write;
-      const nativeContext=nativeSwapContext({address,guard,read:context.read,write:async(key,value)=>{
-        let confirmed:NativeSignature|undefined;
-        if(value===null&&key===`trestly.pending.v1.${address}`){const current=await context.read(key);if(current)confirmed=wallet?.nativeSwapSignatures?.[JSON.parse(current).transactionId];if(confirmed)confirmed.confirmed=true;}
-        await rawWrite(key,value);
-      },signatures:()=>wallet?.nativeSwapSignatures??{},canSign:()=>!!wallet&&!!entry&&!entry.watchOnly,
-      secret:()=>{if(!wallet||!entry||entry.watchOnly)throw Error('Unlock a signing wallet.');return signingSecret(wallet,entry);},
-      approve:async(review,request)=>approve({origin:'Kaspire Wallet',title:'KAS / kUSDT · Review swap',description:'Native Trestly KasPool swap on Kaspa Mainnet. The pinned local Rust builder reconstructs the pool, verifies these exact inputs and executes the signed scripts on this device. No dApp session or bridge.',details:['Network: Kaspa Mainnet',`Wallet: ${address}`,...nativeReviewDetails(review)],rawJson:{request,review}},operationSignal),
-      saveSignature:async(id,signature)=>{
-        await guard();if(!wallet||!sessionVault)throw Error('Unlock the signing wallet.');
-        wallet.nativeSwapSignatures??={};
-        // Retain the latest receipt for each address and every unresolved signature.
-        const retained=new Set(Object.entries(wallet.dexEngineStore??{}).filter(([key])=>key.startsWith('trestly.pending.v1.')).map(([,raw])=>{try{return JSON.parse(raw).transactionId;}catch{return null;}}));
-        for(const [key,old]of Object.entries(wallet.nativeSwapSignatures))if(old.confirmed===true&&!retained.has(key))delete wallet.nativeSwapSignatures[key];
-        wallet.nativeSwapSignatures[id]=signature;
-        if(new TextEncoder().encode(JSON.stringify(sessionVault)).length>2_000_000){delete wallet.nativeSwapSignatures[id];throw Error('Encrypted native swap recovery storage is full. Nothing was submitted. Keep your existing backup.');}
-        try{await persistVault(guard);await guard();}catch{await lockSession(await loadState());throw Error('Native signature persistence was interrupted. Unlock Kaspire and check the saved swap before creating another. Nothing was submitted by this attempt.');}
-      }});
-      context.read=nativeContext.read;context.write=nativeContext.write;context.trestly=nativeContext.trestly;
-    }
     return action==='assets'?sharedDexAssets(context,venue):runDexEngine(context,venue,action,message.args??{});
   }
   if (message.command === "storeUpdateStatus") {
@@ -666,7 +636,7 @@ async function walletCommand(
       void chrome.runtime.sendMessage({kind:'wallet-covenant-assets-progress',address:state.selectedAddress,items}).catch(()=>{});
     }):()=>{};
     try {
-      const items=await walletAssetCategory(state.selectedAddress, state.network, String(message.category),message.refresh===true);
+      const items=await walletAssetCategory(state.selectedAddress, state.network, String(message.category));
       if(message.category==='kcc20'&&state.network==='mainnet')void chrome.runtime.sendMessage({kind:'wallet-activity-origins-ready',address:state.selectedAddress}).catch(()=>{});
       return String(message.category)==='kcc20' ? {items,warning:kcc20DiscoveryWarning(state.selectedAddress)} : items;
     } finally {stop();}
@@ -1940,8 +1910,22 @@ async function walletCommand(
       state.settings.showSubwallets = next.showSubwallets;
     if (typeof next?.recipientAllowlist === "boolean")
       state.settings.recipientAllowlist = next.recipientAllowlist;
-    if (next?.currency !== undefined)
-      { await setCurrencyPreference(next.currency); state.settings.currency = next.currency; }
+    if (
+      [
+        "USD",
+        "EUR",
+        "GBP",
+        "AUD",
+        "CAD",
+        "JPY",
+        "CNY",
+        "CHF",
+        "INR",
+        "BRL",
+        "KRW",
+      ].includes(next?.currency)
+    )
+      state.settings.currency = next.currency;
     if (
       [
         "midnight",
@@ -1954,7 +1938,6 @@ async function walletCommand(
         "hub21",
         "glacier",
         "neptune",
-        "cosmic",
       ].includes(next?.theme)
     )
       state.settings.theme = next.theme;
@@ -2331,12 +2314,9 @@ async function walletCommand(
       address: mainAddress,
       addresses,
       ...(wallet.hiddenKas ? { hiddenKas: validateP2shState(wallet.hiddenKas) } : {}),
-      ...(wallet.nativeSwapSignatures ? {nativeSwapRecovery:nativeSwapBackup(wallet.nativeSwapSignatures,wallet.dexEngineStore)} : {}),
       createdAt: Date.now(),
     });
-    const serialized=JSON.stringify(backup);
-    if(new TextEncoder().encode(serialized).length>2*1024*1024)throw Error('Encrypted backup exceeds the supported import size. Existing wallet and saved swaps remain preserved.');
-    return serialized;
+    return JSON.stringify(backup);
   }
   if (message.command === "importBackup") {
     const password = String(message.password ?? "");
@@ -2534,10 +2514,6 @@ async function walletCommand(
       if (recovered.pending) wasm.verifyHiddenKasRecovery(wallet.secret, JSON.stringify(recovered.pending));
       wallet.hiddenKas = recovered;
     }
-    if(decoded.nativeSwapRecovery!=null){
-      const native=await nativePoolCore(),restored=await restoreNativeSwapBackup(decoded.nativeSwapRecovery,addresses.map(item=>wasm.addressWithPrefix(item.address,false)),async raw=>native.prepare(raw));
-      wallet.nativeSwapSignatures=restored.signatures;wallet.dexEngineStore=restored.receipts;
-    }
     sessionVault = { version: 2, wallets: [wallet], createdAt: Date.now() };
     sessionPassword = password;
     await createVault(password, sessionVault);
@@ -2712,7 +2688,7 @@ async function resolveApproval(id: string, approved: boolean) {
   const validSession =
     pending.generation === null ||
     (sessionVault !== null && pending.generation === sessionGeneration);
-  pending.resolve(approved && validSession && !pending.view.preparing);
+  pending.resolve(approved && validSession);
   sidePanelApprovals.cancel(id);
 }
 
@@ -3690,7 +3666,6 @@ async function handle(
         description:
           "Kaspire will sign only the selected inputs shown by the Rust security core.",
         details: [
-          ...psktTokenDetails(review),
           `Transaction: ${review.transactionId}`,
           review.finalFeeKnown && review.feeSompi != null
             ? `Network fee: ${formatSompi(review.feeSompi)} KAS`
@@ -3875,8 +3850,7 @@ async function prepareWalletAsset(
     )
       throw new Error("Invalid KCC20 request.");
     // No full-wallet/token-catalogue scan while preparing a selected token.
-    const covenantAsset = await selectedKcc20Asset(sender,covenantId,true);
-    signal?.throwIfAborted();
+    const covenantAsset = await selectedKcc20Asset(sender,covenantId);
     if (covenantAsset?.standard === "kron-native") {
       prepared = await prepareKronTransfer(
         sender,
@@ -3890,10 +3864,8 @@ async function prepareWalletAsset(
       progress("Verifying KCC20 cells…");
       const standard = ['kcc20','kasparocket-kcc20','kasseal-kcc20'].includes(covenantAsset?.standard);
       const verified = standard
-        ? {ticker:covenantAsset.symbol,decimals:covenantAsset.decimals,...await (covenantAsset.standard==='kasparocket-kcc20'?rocketTransferData:standardKcc20SigningData)(sender,covenantId,numericAmount,{signal,progress,fullPlan:true})}
+        ? {...await (covenantAsset.standard==='kasparocket-kcc20'?rocketTransferData:standardKcc20SigningData)(sender,covenantId,numericAmount,{signal,progress,fullPlan:true}), ticker:covenantAsset.symbol, decimals:covenantAsset.decimals}
         : await kcc20TransferData(sender,covenantId,numericAmount);
-      if('standard' in verified && verified.standard!==covenantAsset.standard)
-        throw Error('The token classification changed. Refresh this token before preparing a payment.');
       const step = standard ? verified as any : planKcc20Step(verified.cells,numericAmount,2);
       const compound = step.compound === true;
       const stepAmount = standard ? step.stepAmount : step.amount;
@@ -3904,7 +3876,7 @@ async function prepareWalletAsset(
       if(standard && covenantAsset?.standard!=='kasseal-kcc20' && sender!==recipient && !compound) {
         progress('Checking whether an existing recipient cell can be reused…');
         try {borrowedReceive=await kcc20BorrowedReceive(recipient,covenantId,numericAmount,verified.cells[0],verified.templateHash,{signal,progress});if(borrowedReceive)recipientCellStatus='reused';}
-        catch(error) {if(signal?.aborted)throw error;throw Error(`Recipient cell lookup unavailable. No new cell was funded and no payment was signed. Retry later. ${(error as Error).message}`);}
+        catch(error) {if(signal?.aborted)throw error;recipientCellStatus='lookup-unavailable';progress('Recipient cell reuse is unavailable. Preparing a new receiving cell.');}
       }
       const request = {
         sender,
@@ -3921,8 +3893,7 @@ async function prepareWalletAsset(
       };
       progress("Preparing native KCC20 review…");
       const wasm = await core();
-      signal?.throwIfAborted();
-      if(standard && (covenantAsset.standard==='kcc20' || verified.cells.length+Number(Boolean(borrowedReceive))>(step.inputLimit??3))) {
+      if(standard && verified.cells.length+Number(Boolean(borrowedReceive))>(step.inputLimit??3)) {
         request.recipient=recipient;request.amount=numericAmount;
         const plan=JSON.parse(wasm.prepareKcc20Plan(JSON.stringify(request)));
         prepared={type:'kcc20-plan',sender,request,review:plan,createdAt:Date.now(),operation:{
@@ -4559,20 +4530,11 @@ async function confirmPreparedAsset(
       throw Error('This wallet has an approved KCC20 plan. Resume the saved plan; do not sign again.');
     const rebuilt=JSON.parse(wasm.prepareKcc20Plan(JSON.stringify(stored.request)));
     if(rebuilt.reviewHash!==stored.review.reviewHash)throw Error('KCC20 plan changed after review.');
-    const last=rebuilt.steps.at(-1);
-    const locked=stored.request.cells.reduce((sum:bigint,c:any)=>sum+BigInt(c.valueSompi),0n)+BigInt(stored.request.borrowedReceive?.valueSompi??0);
-    const lockedOut=BigInt(last.lockedKasOutputSompi);
     const generation=sessionGeneration;
     if(!await approve({origin,title:'Authorize complete KCC20 payment plan?',
       description:'One approval signs every fixed transaction in this plan. No additional or changed transaction is authorized.',
       details:[`Send: ${stored.operation.displayAmount} ${rebuilt.ticker}`,`To: ${rebuilt.recipient}`,
         `Covenant ID: ${rebuilt.covenantId}`,`${rebuilt.transactionCount} on-chain transactions`,
-        `Recipient token cell: ${stored.operation.recipientCellStatus==='reused'?'reusing existing cell':'new cell required'}`,
-        `Template: ${stored.request.templateHash}`,
-        `KAS in token inputs: ${formatSompi(locked)} KAS`,
-        `KAS in new token cells: ${formatSompi(lockedOut)} KAS`,
-        ...(lockedOut>locked?[`KAS reserve top-up: ${formatSompi(lockedOut-locked)} KAS. This keeps cells spendable; it is not a network fee.`]:[]),
-        ...(locked>lockedOut?[`KAS returned to wallet: ${formatSompi(locked-lockedOut)} KAS`]:[]),
         `TOTAL network fees: ${formatSompi(rebuilt.totalFeeSompi)} KAS`,
         'Self-consolidations pay only your wallet. The final transaction pays the recipient.',
         'An interruption preserves the exact signed transactions for recovery; fees cannot be changed.',
@@ -4590,11 +4552,9 @@ async function confirmPreparedAsset(
           amount:String(rebuilt.steps[i].psktRequest.tradeSummary.amount),
           displayAmount:formatRawTokenAmount(String(rebuilt.steps[i].psktRequest.tradeSummary.amount),rebuilt.decimals),
           compound:i+1<rebuilt.transactionCount}}))};
-    try{await saveKcc20Plan(plan);}catch{throw Error('Could not save the signed KCC20 payment. No transaction was sent.');}
-    try{
-      await chrome.storage.session.remove('preparedAsset');
-      return await finishKcc20Plan(plan,progress);
-    }catch(error){throw Error(`KCC20 payment signed and saved. Check the dApp and Continue KCC20 transfer in Send assets; do not pay again. ${(error as Error).message}`);}
+    await saveKcc20Plan(plan);
+    await chrome.storage.session.remove('preparedAsset');
+    return finishKcc20Plan(plan,progress);
   }
   if (stored.type === "kcc20") {
     const generation = sessionGeneration;
@@ -5344,12 +5304,7 @@ async function kcc20Transfer(
     const current=await loadState();
     if(current.selectedAddress!==sender || current.network!=='mainnet')
       throw rpc(4001,'Wallet or network changed during KCC20 transfer.');
-    const preparation=dappKcc20Preparation(origin);
-    let prepared:Awaited<ReturnType<typeof prepareWalletAsset>>;
-    try {
-      prepared=await cancellableKcc20Preparation(prepareWalletAsset(intent,current,preparation.progress,preparation.signal),preparation.signal);
-      preparation.signal.throwIfAborted();
-    } finally {preparation.close();}
+    const prepared=await prepareWalletAsset(intent,current,()=>{});
     const result=await confirmPreparedAsset(prepared.preparedId,current,vault,origin);
     if('continuation' in result && result.continuation) { intent=result.continuation; continue; }
     lastActivity=Date.now();
@@ -5464,36 +5419,7 @@ async function finishPendingInscription(
   };
 }
 
-// This surface can only cancel preparation. It cannot authorize signing; a
-// separate immutable transaction review always follows successful preparation.
-function cancellableKcc20Preparation<T>(task:Promise<T>,signal:AbortSignal):Promise<T> {
-  return new Promise((resolve,reject)=>{
-    const abort=()=>reject(rpc(4001,'KCC20 preparation cancelled. Nothing was signed or sent.'));
-    signal.addEventListener('abort',abort,{once:true});
-    if(signal.aborted)abort();
-    // Always consume late results/rejections. The task itself checks the same
-    // signal before saving a review; no late completion can open signing UI.
-    void task.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
-  });
-}
-
-function dappKcc20Preparation(origin:string) {
-  const controller=new AbortController();
-  // Internal Send assets already owns its progress/cancel UI. Do not create
-  // a second approval that its ordinary transaction modal could misinterpret.
-  if(origin==='Kaspire Wallet')return {signal:controller.signal,progress:(_stage:string)=>{},close:()=>controller.abort()};
-  let closed=false,view:ApprovalView|undefined;
-  void approve({origin,title:'Preparing native KCC20 payment',preparing:true,
-    description:'Checking only the requested token and current spendable cells. Nothing is signed or sent before your explicit review.',
-    details:['Resolving verified token units…']},controller.signal,item=>{view=item;})
-    .then(()=>{if(!closed)controller.abort();},()=>{if(!closed)controller.abort();});
-  return {signal:controller.signal,progress:(stage:string)=>{
-    controller.signal.throwIfAborted();
-    if(view){view.details=[stage];sidePanelApprovals.update(view);}
-  },close:()=>{closed=true;controller.abort();}};
-}
-
-async function approve(input: Omit<ApprovalView, "id">, signal?: AbortSignal, created?:(view:ApprovalView)=>void) {
+async function approve(input: Omit<ApprovalView, "id">, signal?: AbortSignal) {
   if (signal?.aborted) return false;
   if (approvals.size >= 4)
     throw new Error("Too many wallet approvals are already pending.");
@@ -5502,14 +5428,11 @@ async function approve(input: Omit<ApprovalView, "id">, signal?: AbortSignal, cr
   const id = crypto.randomUUID();
   const view = { id, ...input };
   return new Promise<boolean>(async (resolve) => {
-    let progressWindow:number|undefined;
-    const removed=(windowId:number)=>{if(windowId===progressWindow)finish(false);};
     const finish = (approved: boolean) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
       approvals.delete(id);
       sidePanelApprovals.cancel(id);
-      if(input.preparing){chrome.windows.onRemoved.removeListener(removed);if(progressWindow!==undefined)void chrome.windows.remove(progressWindow).catch(()=>{});}
       resolve(approved);
     };
     const abort = () => finish(false);
@@ -5522,7 +5445,6 @@ async function approve(input: Omit<ApprovalView, "id">, signal?: AbortSignal, cr
       timer,
       generation: sessionVault ? sessionGeneration : null,
     });
-    created?.(view);
     signal?.addEventListener('abort', abort, { once: true });
     if (input.origin === "Kaspire Wallet") return;
     const pending=approvals.get(id)!;
@@ -5535,8 +5457,7 @@ async function approve(input: Omit<ApprovalView, "id">, signal?: AbortSignal, cr
     }))return;
     pending.panel=false;
     try {
-      if(input.preparing)chrome.windows.onRemoved.addListener(removed);
-      const window=await chrome.windows.create({
+      await chrome.windows.create({
         url: chrome.runtime.getURL(
           `approval.html?id=${encodeURIComponent(id)}`,
         ),
@@ -5545,7 +5466,6 @@ async function approve(input: Omit<ApprovalView, "id">, signal?: AbortSignal, cr
         height: 650,
         focused: true,
       });
-      if(input.preparing){progressWindow=window.id;if(!approvals.has(id)&&progressWindow!==undefined)void chrome.windows.remove(progressWindow).catch(()=>{});}
     } catch {
       finish(false);
     }

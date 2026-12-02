@@ -1,0 +1,2 @@
+import {Icon} from './icon';
+export function NetworkPicker({value,onChange}:{value:string;onChange:(value:string)=>void}){return <label className="network-picker"><span className="network-status-dot" aria-hidden="true"/><select aria-label="Network" value={value} onChange={e=>onChange(e.target.value)}>{[['mainnet','Layer 1'],['testnet-10','Testnet 10'],['kasplex','Kasplex'],['igra','Igra']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select><Icon kind="chevron"/></label>;}

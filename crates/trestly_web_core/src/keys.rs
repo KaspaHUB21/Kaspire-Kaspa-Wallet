@@ -1,4 +1,4 @@
-// Same wallet-secret parsing and zeroizing BIP32 derivation as the existing wallet core.
+// Same wallet-secret parsing and zeroizing BIP32 derivation as the existing iOS core.
 use kaspa_addresses::{Address,Prefix,Version};
 use kaspa_bip32::{DerivationPath,ExtendedPrivateKey,Language,Mnemonic,PrivateKey};
 use std::str::FromStr;

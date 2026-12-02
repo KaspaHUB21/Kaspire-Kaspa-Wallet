@@ -1,0 +1,400 @@
+{
+  "version": "0.2.63",
+  "buildId": "61b7dae2aa301feee7c3b32e9830d82f93aeac99d473ddf2609c1420667ccea7",
+  "base": "/",
+  "core": {
+    "wasmSha256": "94adc9944aee1683ee1d73725f918a5211acf90e03a1ab03981e4e1e1a47bde4",
+    "boundary": 1,
+    "sourceCommit": "366846530c2ee9496da1d112820eedbacf612c66",
+    "sourceTreeSha256": "09cb5425c9749486a4566314f270ca9e9568021b0826eaf8f459090d28989f15",
+    "sourceCommitIsComplete": false,
+    "trestly": {
+      "wasmSha256": "61a6c9d2204e7554df0e5920de477c4309fa0e347fee7d02a7f7055fb0a897eb",
+      "boundary": 1,
+      "sourceCommit": "366846530c2ee9496da1d112820eedbacf612c66",
+      "profile": "trestly-mainnet-v2"
+    }
+  },
+  "assets": {
+    "/LICENSE": {
+      "sha256": "dd6c812fb2c438fea9ae849ccb8a4f5b222445e4cf1cd7c3adac1f5049e68e62",
+      "bytes": 7004
+    },
+    "/NOTICE": {
+      "sha256": "5d0661b11fc35aa4cd68629b53aa9a1452daf1eff8b1d7d0ae19f2cda6a69094",
+      "bytes": 1562
+    },
+    "/assets/Roboto-Black-ClahXRed.ttf": {
+      "sha256": "3872e9b39760a1b59ac1e192633dbb3b58e595b4d423930ac7ded525e9ae25e0",
+      "bytes": 171480
+    },
+    "/assets/Roboto-Bold-0vjaqapF.ttf": {
+      "sha256": "7d0b991ee3e0be7af01ad7ea8cd2beea6c00a25e679a0226b6737f079aafff86",
+      "bytes": 170760
+    },
+    "/assets/Roboto-Medium-BzTpVR6v.ttf": {
+      "sha256": "f205cc511821ea56078a105557fcea6253129404d411c997e1866fbd006abb68",
+      "bytes": 172064
+    },
+    "/assets/Roboto-Regular-CmjnF39D.ttf": {
+      "sha256": "79e851404657dac2106b3d22ad256d47824a9a5765458edb72c9102a45816d95",
+      "bytes": 171676
+    },
+    "/assets/amount-DDmkSVvn.js": {
+      "sha256": "f935594053fc5c16fc4024e4a597418934a059037fd73e4d3d806a8b8bb5d945",
+      "bytes": 575
+    },
+    "/assets/branding/hub21_wordmark.png": {
+      "sha256": "d80508647b3154cfdd89b87cbe3646e7acd2267c93139cd7c72ca3f70333d6ad",
+      "bytes": 163949
+    },
+    "/assets/branding/kaspacom.png": {
+      "sha256": "5c9716ef447a68e60cab6823869e4a598bc454422fff9de942e72171b2838db3",
+      "bytes": 137640
+    },
+    "/assets/branding/kaspire_app_icon.png": {
+      "sha256": "73252bbe23e3dc514a9c9d1e8330bcc828655f2c314a522cb5c255232cc39f1b",
+      "bytes": 123780
+    },
+    "/assets/branding/kaspire_app_icon_v4.png": {
+      "sha256": "c326810b980e7542096e3c97af067c834627f76ac4577f325549f40b6c2d41f7",
+      "bytes": 66178
+    },
+    "/assets/branding/kaspire_wordmark.png": {
+      "sha256": "727ee43081dc3f1cb09bbb43d68945a727d4853a730b3ba7ce020d4bb7019639",
+      "bytes": 98613
+    },
+    "/assets/branding/lock-mountain.jpg": {
+      "sha256": "4246f43514c20f1ca21ac69c54463a481311747dbd8be4ea0d9dcb05df1553a5",
+      "bytes": 61940
+    },
+    "/assets/branding/lock-reference-v2.jpg": {
+      "sha256": "979d6730c062015cb073ff9b8b927f1a776a0bc9168739d57f5ddbe13bf2edca",
+      "bytes": 78213
+    },
+    "/assets/browser/antx-universe.svg": {
+      "sha256": "ffa2c5ce1286fd05be9aa951f843b8918fbb38700d31fa496c05aee6b9ebefcb",
+      "bytes": 238
+    },
+    "/assets/browser/braid.svg": {
+      "sha256": "9c17bf1ec6e44bfe23dd4cdb06e595c1234c3e823b83918ab4b312b9404a68b3",
+      "bytes": 510
+    },
+    "/assets/browser/devtools.png": {
+      "sha256": "9b1c9e08d397c85b91d050b8b21cde1bf95001ea47c57c5133d69211308894a1",
+      "bytes": 1566472
+    },
+    "/assets/browser/dotk.png": {
+      "sha256": "2428f8350d780c90357f75a11cc43ebad8ed91f2e63fcbe04f0c8c2e171f83c0",
+      "bytes": 14958
+    },
+    "/assets/browser/gothdag.png": {
+      "sha256": "dd42f4b5f3cf3d3fb4f56cf66fc86412fcf6e27ace858bd21cb48a6868d2e555",
+      "bytes": 2214880
+    },
+    "/assets/browser/jeetslab.jpg": {
+      "sha256": "0b5072734a24f6c74f12d7223d40181efe1939534e662f968c5fd6558c3c49c5",
+      "bytes": 42201
+    },
+    "/assets/browser/kasforge-vaults.svg": {
+      "sha256": "0eb4a8e7b828de10cf1816c9a3f5e4651004a40393a79057f32882ae91aa3c2f",
+      "bytes": 335
+    },
+    "/assets/browser/kasforge.png": {
+      "sha256": "feec30fa6b7056c3980706744f83cef333ec9056c481fb35fb20acf68896e5a2",
+      "bytes": 11486
+    },
+    "/assets/browser/kaspa-news.png": {
+      "sha256": "aa5cc61433e613929f07bf8fba83f815f4643d7bbfff83f2e6f5485556615db6",
+      "bytes": 14097
+    },
+    "/assets/browser/kasseal-browser.png": {
+      "sha256": "97c0d2bce9ac453bb2ee6dbca3d6956f22eb720f6abe37f7850896a0df3a99e0",
+      "bytes": 170452
+    },
+    "/assets/browser/kasseal.png": {
+      "sha256": "d8c5d615d5723021e6b8d28bcc066451d617a50e890e01a4f061b96c49afb601",
+      "bytes": 50537
+    },
+    "/assets/browser/kasvio.svg": {
+      "sha256": "7ee85fcb99a0babdbc89c83834c639cb8ad35063020c453d602ea688c55e6563",
+      "bytes": 274196
+    },
+    "/assets/browser/kforge.svg": {
+      "sha256": "2da6d19736943e3317e93bacf0af32019cd84bd74b07f473945b077223d2a82c",
+      "bytes": 598
+    },
+    "/assets/browser/trestly.svg": {
+      "sha256": "c46e6582057353aba484f887cbfaf39f989f8632546b50c036dd8ba13f5fbc09",
+      "bytes": 2083
+    },
+    "/assets/browser/vaults.png": {
+      "sha256": "aaccb8881403341b1c2884f5178d97541bb0782b66ea6d4f3b2d0ced18755fa3",
+      "bytes": 408739
+    },
+    "/assets/catalogue-item-P5dm6PF6.js": {
+      "sha256": "d2e7ae0506e21c87b54a5e36d6ba9e57b4c2677f61d77b238a3bcf53c4043a93",
+      "bytes": 634
+    },
+    "/assets/client-DSk7NV-p.js": {
+      "sha256": "f43fef75eed2306263bce494d4c6811c4904b81ed0038d7462f67e45d47003be",
+      "bytes": 3037
+    },
+    "/assets/context-Dmb8Tw-V.js": {
+      "sha256": "42fc1a023598ae69fe0a5f6750c8c2dc8a921c224f706fea4348030a8d73d83d",
+      "bytes": 175320
+    },
+    "/assets/dapps-CSJ_yT9E.js": {
+      "sha256": "b74dab5441b56bbe55d50853605358639c9b0083bcd5d213c7e9e265c4e0091b",
+      "bytes": 4292
+    },
+    "/assets/dex-BPm13zYH.js": {
+      "sha256": "464b73abe58b58239fe4061b1b7c349bc277851fbbdbb1ac7ae7d6f01c67fa02",
+      "bytes": 40944
+    },
+    "/assets/evm-review-DbkARjjv.js": {
+      "sha256": "f15e49bd3413814567ac11c9e0eb0ed185368fd3b50b29e517bc2ef833a0ecc6",
+      "bytes": 794
+    },
+    "/assets/explorer-CqH0yitm.js": {
+      "sha256": "cae5b046fa837a86e1334967c57d5e1d84cef00799b77cd136c1aa3a3ad95006",
+      "bytes": 6900
+    },
+    "/assets/explorer/OFL-Bricolage-Grotesque.txt": {
+      "sha256": "4b5a7d8f37f5602621c8a8d7358a6a2e71317e6c231c661e15aef0275d3e07ba",
+      "bytes": 4403
+    },
+    "/assets/explorer/android-identity.json": {
+      "sha256": "c739638db55168a99b843da31e203546ddfe174910bc3b5e25343e9250029ca5",
+      "bytes": 799
+    },
+    "/assets/explorer/app.css": {
+      "sha256": "0c1a491ca72213a7d1bb6fdb466226d31fd1bb116e5a0a8c575b992f91e0d8eb",
+      "bytes": 42143
+    },
+    "/assets/explorer/app.js": {
+      "sha256": "b539b0edcb00deac027a81813cc62040b76d54e2b7d3b7892ec28ad2694bdc45",
+      "bytes": 385682
+    },
+    "/assets/explorer/bricolage-grotesque-latin.woff2": {
+      "sha256": "a79fdb52d4a5c76552452f69202add96e287401fff03d3e8c0e38b4dcb5a99cd",
+      "bytes": 76888
+    },
+    "/assets/explorer/bridge.js": {
+      "sha256": "6ae8245fed03825bc5a53d24b6acb9c546c17df6d78401be46e11577e04509e0",
+      "bytes": 1536
+    },
+    "/assets/explorer/host.html": {
+      "sha256": "ce09e35b822e13f7f1143917ecb9b676fb22dcea9b5801362e76ee53f23f0fc4",
+      "bytes": 373
+    },
+    "/assets/explorer/index.html": {
+      "sha256": "7970aa15465bc91527e054cf16ca91e6158ff7d1d8886b8715989137cb5e3a45",
+      "bytes": 571
+    },
+    "/assets/explorer/ios-host.js": {
+      "sha256": "6da94884692f9a54acafc7862cec526f6e765bbfe49bbd15c2192ee6b8ae3176",
+      "bytes": 3540
+    },
+    "/assets/explorer/ios-theme.css": {
+      "sha256": "9eba1ac9aed5eb8541483c361dbf5bf1a311123bd8c88522d56b85c4af182578",
+      "bytes": 792
+    },
+    "/assets/explorer/provenance.json": {
+      "sha256": "f1059bfa91800eed39d0ba42770f9d66c30068334a78da5685a818477b95c98c",
+      "bytes": 8668
+    },
+    "/assets/fonts/Roboto_LICENSE.txt": {
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    "/assets/hooks-oY3OQoHK.js": {
+      "sha256": "06340b1e61542841d3a79673a61aa6259becc81bf68f33c6e961d902692c6332",
+      "bytes": 971
+    },
+    "/assets/index-CvcvACqu.js": {
+      "sha256": "f3ac7a45ddbf8d21d71bf450835aa736b7dc885abf2181c3cbd5c86dc3c645ee",
+      "bytes": 2814
+    },
+    "/assets/kaspa_bg-mLmW2f9i.wasm": {
+      "sha256": "5f90736c80721027ecea1a51509005ebb37a434857fb4882ff03b20b24b923a9",
+      "bytes": 11511494
+    },
+    "/assets/kaspa_secure_core_bg-BKZS3JBd.wasm": {
+      "sha256": "94adc9944aee1683ee1d73725f918a5211acf90e03a1ab03981e4e1e1a47bde4",
+      "bytes": 8104223
+    },
+    "/assets/markets-DyMa_uqM.js": {
+      "sha256": "22cceae8a137a64078af9ca9bcd8843bda55e0d63c8351d6ed7940abf00176b7",
+      "bytes": 56703
+    },
+    "/assets/node-transport-53136114c9f5f300.js": {
+      "sha256": "53136114c9f5f30051ccf8ba41bd43b620c4c47c78df5a7ca6adc683c6fc7cd6",
+      "bytes": 3975
+    },
+    "/assets/planner.worker-BAzBFiFv.js": {
+      "sha256": "cd1418ef87a33694e670f9b5cb1fa26abfc9619324d268cd01e4753a3fcf0d9a",
+      "bytes": 786
+    },
+    "/assets/refresh-dcED6jip.js": {
+      "sha256": "d022ad2ae1dd0aa68a792303595046b6c5626fe40fac2d568a2671c33a953348",
+      "bytes": 210
+    },
+    "/assets/rolldown-runtime-DLMaRju-.js": {
+      "sha256": "044009228a24ac4561339144f7d9fdc03e28ae82aa3a30e33ceff83368bf8a19",
+      "bytes": 968
+    },
+    "/assets/secret-selection-CPKy1-DM.js": {
+      "sha256": "ecffbdb10315981c7956b31a1f38b8e2f40375f4abc4e28ffb74bb3e4ecd3976",
+      "bytes": 572
+    },
+    "/assets/session-CFgIiAK6.js": {
+      "sha256": "385e0b7a582b77bb9372c4288f7980009870b85e5ace17b385aa598295f6a022",
+      "bytes": 841666
+    },
+    "/assets/settings-B4JJ4pmZ.js": {
+      "sha256": "92e5b26b66b0c822286b9c7bb6fd823f4c28a0ea4396bc569e0b533e2ea354d3",
+      "bytes": 20452
+    },
+    "/assets/themes/cosmic/nebula.png": {
+      "sha256": "5594a634dfc68b50839c30e784d3876dc70befdc4726102c462aa094e0a74e75",
+      "bytes": 2024385
+    },
+    "/assets/themes/cosmic/planet-cutout.png": {
+      "sha256": "1d6619ebda8c0b0ae03cbdbf5a14d9d0736940502a879a46d0791c1a0b1d6db1",
+      "bytes": 917312
+    },
+    "/assets/themes/cosmic/provenance.json": {
+      "sha256": "7794afc45cd7777b5e5e93ff02bf7ea307d6fd0f99ecfdee32ff21430fed8d83",
+      "bytes": 4401
+    },
+    "/assets/themes/cosmic/surface-nebula.png": {
+      "sha256": "a4481830a2684d3c9417e7a6a10cd0bbf8fa457c557cd49d9f368af624dd4794",
+      "bytes": 2312645
+    },
+    "/assets/themes/glacier/aurora-glacier.png": {
+      "sha256": "d939bd5a150f8895ca90dfbf97c3b08657b8908fc44aa65445d52fb97711e0de",
+      "bytes": 1821192
+    },
+    "/assets/themes/hub21/brushed-metal.png": {
+      "sha256": "34d1fc8f3d62195141f8b5e5e3ba16df4808633063b5447a2ea49bb85f228b0e",
+      "bytes": 2695923
+    },
+    "/assets/themes/hub21/relief.png": {
+      "sha256": "bdf9795d4e907944b2a0235097f36af87941074f7d243b6a24329eedd41a616a",
+      "bytes": 2615707
+    },
+    "/assets/themes/neptune/Allura-OFL.txt": {
+      "sha256": "c8cb4c94a558b6cb82ac5dc981a73a0b8aee35a5c52c8a7832fc0280c289ad49",
+      "bytes": 4478
+    },
+    "/assets/themes/neptune/Allura-Regular.ttf": {
+      "sha256": "9c142b2e515832c0dfc4ff8b8ea18f40314943bf937b72e2b23c4661bac14cc6",
+      "bytes": 246632
+    },
+    "/assets/themes/neptune/assets-ornament.png": {
+      "sha256": "1c74546c74c909c70bcbd9f9818ba27463b5ffb4ea15caa1676314046bff2bdb",
+      "bytes": 1470371
+    },
+    "/assets/themes/neptune/ocean.png": {
+      "sha256": "88cc16cd84284b6f8203672496f6cbffa54f01b80c5636cd55a4eaa819c65bde",
+      "bytes": 2410855
+    },
+    "/assets/themes/neptune/orb.png": {
+      "sha256": "0e22d5e98be7ed102d0f9611ce7f1865abfc1efc3be6c45b1090a561b21f1ad2",
+      "bytes": 1838436
+    },
+    "/assets/themes/neptune/water-glass.png": {
+      "sha256": "8eff97235da201b8f1d0411e684fb4b639f3812931ff65abe3e189f2a8c84c31",
+      "bytes": 1825409
+    },
+    "/assets/themes/paperwhite/paper-art.png": {
+      "sha256": "37aadadefbeab775ddf69bd6a853416c8b6495ae0d1d0881005b03953abe3de0",
+      "bytes": 2773790
+    },
+    "/assets/themes/paperwhite/paper-grain.svg": {
+      "sha256": "531800d2b13d5d6a922d17da9bfb1291d7c7121d57c9eb1524afa1bd7580fcd1",
+      "bytes": 458
+    },
+    "/assets/trestly/LICENSE": {
+      "sha256": "70187b826c39a999199adbeae33a62953300b4d07f1b1ca00d774f82fab36480",
+      "bytes": 1237
+    },
+    "/assets/trestly_web_core_bg-Dz_1zcpK.wasm": {
+      "sha256": "61a6c9d2204e7554df0e5920de477c4309fa0e347fee7d02a7f7055fb0a897eb",
+      "bytes": 8731849
+    },
+    "/assets/vaults-u0DpREUJ.js": {
+      "sha256": "6bc71705ad3cdcd4502a3930ab3bc33ae52358b4b772791092c7a9e923795841",
+      "bytes": 23051
+    },
+    "/assets/vaults/deadmansswitch.png": {
+      "sha256": "ef47871922ef24a80d26951828713feefb52ebae5334064c0bbbdcb67015fa32",
+      "bytes": 224141
+    },
+    "/assets/vaults/timelockedvault.png": {
+      "sha256": "6960a651691ac8ada70c3ac10426551a0bbf2c1acfdd683c13b2277524ba7fbd",
+      "bytes": 181031
+    },
+    "/assets/wallet-entry-54OT_B3E.css": {
+      "sha256": "9f2cbac128af542318820b81a260060cb7e5f02786f810d652497f558ba31073",
+      "bytes": 91861
+    },
+    "/assets/wallet-entry-kGWgSniQ.js": {
+      "sha256": "01b45a8949fb24fc3be03d600042c2caf819877426a047a90f19322734ed6c79",
+      "bytes": 341531
+    },
+    "/assets/wallet-manager-DU5umxZn.js": {
+      "sha256": "37cff7417c0ab808d5e7e710019486d86f6181cf3843417cfc3d2fc920789dc4",
+      "bytes": 14026
+    },
+    "/assets/wallet.worker-BEqdrosp.js": {
+      "sha256": "f0710bcb81be04ec3b0d6898dcc3c06adcf25ee14cf3ffb46597f12efdf81212",
+      "bytes": 693768
+    },
+    "/compat-2d49e6e99185827f.css": {
+      "sha256": "2d49e6e99185827f8482bef073b30f34005863f3d1d04265341cee084560183b",
+      "bytes": 2091
+    },
+    "/compat-4b0794a410030109.js": {
+      "sha256": "4b0794a4100301094d6a40cd12d73d7a75169ac0daeaaa4ea2fa80426c66e35e",
+      "bytes": 4311
+    },
+    "/compat.css": {
+      "sha256": "2d49e6e99185827f8482bef073b30f34005863f3d1d04265341cee084560183b",
+      "bytes": 2091
+    },
+    "/compat.js": {
+      "sha256": "4b0794a4100301094d6a40cd12d73d7a75169ac0daeaaa4ea2fa80426c66e35e",
+      "bytes": 4311
+    },
+    "/index.html": {
+      "sha256": "e256a78c95b2a39a45fad1f91fa7d6d12736c149a2b70c7f54daeb0761f86b1a",
+      "bytes": 880
+    },
+    "/manifest.webmanifest": {
+      "sha256": "f85f9457c47e1d089537317855bf3c1ee84511e53df2c07086a3cfc4dac3884d",
+      "bytes": 285
+    },
+    "/runtime/dex-engine.js": {
+      "sha256": "d8c7e11a422db6776b30d1dde75a0f077aae833fa3079cc97763a996b84adcca",
+      "bytes": 496696
+    },
+    "/runtime/dex-provenance.json": {
+      "sha256": "13184ec16bb40267a14d0960b062ae66ef789ead9c9bb9421100b22f2b1fef4c",
+      "bytes": 1154
+    },
+    "/runtime/kron_kaspa_bg.wasm": {
+      "sha256": "5f90736c80721027ecea1a51509005ebb37a434857fb4882ff03b20b24b923a9",
+      "bytes": 11511494
+    },
+    "/sbom.json": {
+      "sha256": "700c756cd64266a17dc673b7cd481dab1bc09741323a00fa5bbb3c6fcec367fe",
+      "bytes": 57812
+    },
+    "/source-manifest.json": {
+      "sha256": "7b4384ac08e92ef6601fa08172aef726c0e4ee7125e9f3f9c0e348e87e886d97",
+      "bytes": 53469
+    }
+  }
+}

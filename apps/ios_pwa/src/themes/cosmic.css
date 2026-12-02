@@ -1,0 +1,88 @@
+/* Android 0.11.116 CosmicSurfacePainter: original artwork, static glints,
+   cyan/violet glass and bounded separate planet. No imagery contains controls. */
+.cosmic-balance-art{display:none}
+html[data-theme=cosmic]{
+ --text:#f8f4ff;
+ --cosmic-face:linear-gradient(135deg,#100b28f0,#020518fa,#0d0825f2);
+ --cosmic-rim:linear-gradient(135deg,#85e5ef 0%,#e084ff 25%,#bc59ff 49%,#85e5ef 72%,#e084ff 100%);
+ --cosmic-texture:url('/assets/themes/cosmic/surface-nebula.png');
+ --cosmic-glints:radial-gradient(ellipse 14px 3px at 18% 1.5px,#eaffffdd,transparent),radial-gradient(ellipse 10px 3px at 86% 1.5px,#efbaffcc,transparent),radial-gradient(ellipse 12px 3px at 62% calc(100% - 1.5px),#b5ffffdd,transparent);
+}
+html[data-theme=cosmic] body{background:#020415 url('/assets/themes/cosmic/nebula.png') center top/cover fixed;font-family:KaspireRoboto,Roboto,Arial,sans-serif}
+html[data-theme=cosmic] #root,html[data-theme=cosmic] .onboarding-backdrop{background:transparent}
+html[data-theme=cosmic] :is(.card,.field,.settings-section,.settings-navigation,.setting-tile,.wallet-manager-card,.network-picker,button,dialog:not(.page-dialog),.segments),
+html[data-theme=cosmic] .settings-section[open]{
+ background-image:linear-gradient(#030518b3,#030518b3),var(--cosmic-texture),var(--cosmic-face),var(--cosmic-rim);
+ background-origin:padding-box,padding-box,padding-box,border-box;
+ background-clip:padding-box,padding-box,padding-box,border-box;
+ background-size:auto,100% 100%,auto,auto;
+ background-color:#080b21;
+ border:1.25px solid transparent;
+ box-shadow:inset 0 0 0 .5px #e3c9ff6f,0 0 7px #ae51ff44;
+ color:var(--text);
+}
+html[data-theme=cosmic] :is(button,.network-picker){color:var(--accent)}
+html[data-theme=cosmic] :is(button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible){outline:2px solid #aef7ff;outline-offset:3px}
+html[data-theme=cosmic] .app-header.home-header{background:transparent;padding-top:26px;padding-bottom:26px}
+html[data-theme=cosmic] .brand-image{background:#85e5ef;filter:drop-shadow(0 0 4px #75eaff44)}
+html[data-theme=cosmic] .app-header .brand.wordmark{height:21px}
+html[data-theme=cosmic] :is(.asset-row,.wallet-select,.wallet-address-copy,.icon-action,.bottom-nav button,.segments button,.top-tabs button){background:transparent;border:0;box-shadow:none;color:inherit}
+html[data-theme=cosmic] .icon-action{color:var(--accent)}
+html[data-theme=cosmic] .app-header button.icon-action{
+ background-image:var(--cosmic-face),var(--cosmic-rim);background-origin:padding-box,border-box;background-clip:padding-box,border-box;
+ border:1.5px solid transparent;border-radius:50%;box-shadow:inset 0 0 0 .5px #e3c9ff88,0 0 7px #bc59ff66;
+}
+html[data-theme=cosmic] .network-picker{border-width:1.5px;box-shadow:inset 0 0 0 .5px #e3c9ff88,0 0 7px #bc59ff66}
+html[data-theme=cosmic] .wallet-balance{
+ position:relative;isolation:isolate;container-type:inline-size;container-name:cosmic-balance;
+ padding:14px 14px 22px 18px;border-radius:24px;border-width:1.8px;
+ background-image:linear-gradient(#03051852,#03051852),var(--cosmic-texture),var(--cosmic-face),var(--cosmic-rim);
+ background-size:auto,cover,auto,auto;box-shadow:inset 0 0 0 .5px #e3c9ff88,0 0 12px #bc59ff77,0 0 4px #85e5ef55;
+ text-shadow:0 1px 5px #010313;
+}
+html[data-theme=cosmic] .wallet-balance>.top-line{position:relative;z-index:1}
+html[data-theme=cosmic] .wallet-name{font-size:19px;font-weight:800;color:#fff}
+html[data-theme=cosmic] .balance-label{font-size:12px;letter-spacing:.7px;font-weight:400;color:#c2c9dc}
+html[data-theme=cosmic] .wallet-balance .balance{position:relative;font-size:34px;font-weight:900;letter-spacing:0;line-height:1.2;margin-top:13px;padding-right:calc(clamp(100px,43cqw,168px) * .72);white-space:nowrap;overflow-wrap:normal;color:#fff}
+html[data-theme=cosmic] .balance-value{display:inline-block;white-space:nowrap}
+html[data-theme=cosmic] .wallet-balance .fiat-balance{position:relative;font-size:15px;color:#85e5ef;margin-top:12px;padding-right:calc(clamp(100px,43cqw,168px) * .72)}
+html[data-theme=cosmic] .cosmic-balance-art{display:block;position:absolute;right:5px;bottom:5px;width:clamp(100px,43cqw,168px);aspect-ratio:1;pointer-events:none;user-select:none;-webkit-user-select:none;z-index:-1}
+.cosmic-balance-art img{display:block;width:100%;height:100%;object-fit:contain}
+html[data-theme=cosmic] .dashboard-actions{gap:8px}
+html[data-theme=cosmic] .dashboard-actions button{
+ position:relative;isolation:isolate;min-height:76px;border:1.8px solid transparent;border-radius:16px;gap:6px;
+ background-image:var(--cosmic-glints),linear-gradient(#02051848,#02051848),var(--cosmic-texture),var(--cosmic-face),var(--cosmic-rim);
+ background-origin:border-box,border-box,border-box,padding-box,padding-box,padding-box,border-box;
+ background-clip:border-box,border-box,border-box,padding-box,padding-box,padding-box,border-box;
+ background-size:auto,auto,auto,auto,100% 100%,auto,auto;
+ box-shadow:inset 0 0 0 .6px #e3c9ffbf,0 0 8px #bc59ff88,0 0 3px #85e5ef88;
+ color:#f8f4ff;font-size:11px;font-weight:800;text-shadow:0 1px 3px #000;
+}
+html[data-theme=cosmic] .dashboard-actions button::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(ellipse 2px 8px at 18% 1.5px,#d9ffffaa,transparent),radial-gradient(ellipse 2px 6px at 62% calc(100% - 1.5px),#d9ffff99,transparent)}
+html[data-theme=cosmic] .dashboard-actions .ui-icon{width:29px;height:29px;color:#85e5ef;filter:drop-shadow(0 0 3px #85e5ef77)}
+html[data-theme=cosmic] .dashboard-actions button:first-child .ui-icon{color:#e084ff;filter:drop-shadow(0 0 3px #e084ff77)}
+html[data-theme=cosmic] .has-neptune-variant>.icon-default{display:none}
+html[data-theme=cosmic] .has-neptune-variant>.icon-neptune{display:inline}
+html[data-theme=cosmic] :is(.wallet-section-heading,.wallet-activity>summary){padding:10px 14px;border-radius:18px;background:var(--cosmic-face);border:1px solid #8c52c0;box-shadow:0 0 6px #bc59ff33;color:#f8f4ff}
+html[data-theme=cosmic] .wallet-manager-card.active{box-shadow:inset 0 0 0 1px #85e5ef99,0 0 9px #bc59ff77}
+html[data-theme=cosmic] .segments button[aria-selected=true]{background:#255263a8;color:#e9fcff}
+html[data-theme=cosmic] .top-tabs button[aria-selected=true]{color:var(--accent)}
+html[data-theme=cosmic] .recipient-field .floating-input{background:transparent;border:0;box-shadow:none}
+html[data-theme=cosmic] .bottom-nav{
+ height:calc(90px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);grid-template-rows:88px;
+ border:1.5px solid transparent;border-radius:22px 22px 0 0;
+ background-image:linear-gradient(#0204153d,#0204153d),url('/assets/themes/cosmic/nebula.png'),var(--cosmic-rim);
+ background-position:center,bottom center,center;background-size:auto,cover,auto;
+ background-origin:padding-box,padding-box,border-box;background-clip:padding-box,padding-box,border-box;
+ box-shadow:inset 0 0 0 .5px #e3c9ff66,0 -2px 10px #bc59ff44;
+}
+html[data-theme=cosmic] .bottom-nav button{color:#b4bed5;min-height:80px}
+html[data-theme=cosmic] .app-shell{padding-bottom:0}
+html[data-theme=cosmic] .bottom-nav button[aria-current=page]{color:#85e5ef}
+html[data-theme=cosmic] .page-dialog{background:#020415 url('/assets/themes/cosmic/nebula.png') center top/cover}
+html[data-theme=cosmic] :is(.page-dialog>header,.app-header:not(.home-header)){background:#020415f5}
+html[data-theme=cosmic] .error{color:#ffb4b4;border-color:#a63a4a;background-color:#22101d}
+html[data-theme=cosmic] .diagnostic-fail{border-color:#ff8a6566}
+html[data-theme=cosmic] .qr{background:#fff}
+@media(max-width:359px){html[data-theme=cosmic] .app-header.home-header{flex-wrap:wrap;padding:18px 12px;gap:6px}html[data-theme=cosmic] .home-header h1{flex-basis:100%;margin-bottom:6px}html[data-theme=cosmic] .home-header .brand{max-width:145px}}
+@media(prefers-contrast:more){html[data-theme=cosmic] .cosmic-balance-art{opacity:.28}html[data-theme=cosmic] .wallet-balance :is(.balance,.fiat-balance){padding-right:0}html[data-theme=cosmic] :is(.card,.field,dialog){background-color:#020415}}

@@ -9,7 +9,7 @@ use crate::{
     sign_kcc20_transfer, sign_personal_message, sign_policy_transaction, sign_pskt, sign_reveal,
     sign_transaction, sign_wyrm_genesis, sign_wyrm_transition, tangem_address,
     EvmTransactionRequest, InscriptionRequest, Kcc20TransferRequest, KronTransferRequest,
-    PolicyTransactionRequest, RevealRequest, SendRequest, TangemCommitRequest,
+    PolicyTransactionRequest, PsktRequest, RevealRequest, SendRequest, TangemCommitRequest,
     TangemRevealRequest, WyrmGenesisRequest, WyrmTransitionRequest,
 };
 
@@ -69,18 +69,6 @@ pub extern "system" fn Java_space_kasvault_wallet_SecureCore_signCovenantVault(m
         let request=serde_json::from_str(&raw).map_err(|e|format!("Invalid vault request: {e}"))?;
         crate::covenant_vault::sign(&secret,&request,&hash).map(|v|v.to_string()).map_err(|e|e.to_string())})();
     output(&mut env,result.unwrap_or_else(error_json))
-}
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_space_kasvault_wallet_SecureCore_signProtectedVault(mut env: JNIEnv, _class: JClass, secret: JByteArray, request: JString, hash: JString, opening: JByteArray) -> jstring {
-    let result=(||{
-        let secret=read_secret(&mut env,&secret)?;
-        let key=zeroize::Zeroizing::new(env.convert_byte_array(&opening).map_err(|_|"Invalid opening key".to_string())?);
-        let zeros=vec![0i8;key.len()];env.set_byte_array_region(&opening,0,&zeros).map_err(|_|"Cannot clear opening key".to_string())?;
-        let raw=read(&mut env,&request)?;let hash=read(&mut env,&hash)?;
-        if raw.len()>1024*1024 {return Err("Vault request too large".into());}
-        let request=serde_json::from_str(&raw).map_err(|_|"Invalid vault request".to_string())?;
-        crate::covenant_vault::sign_with_opening(&secret,&request,&hash,&key).map(|v|v.to_string()).map_err(|e|e.to_string())
-    })();output(&mut env,result.unwrap_or_else(error_json))
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_space_kasvault_wallet_SecureCore_validateVaultRecord(mut env: JNIEnv, _class: JClass, record: JString) -> jstring {
@@ -315,7 +303,8 @@ pub extern "system" fn Java_space_kasvault_wallet_SecureCore_preparePskt(
 ) -> jstring {
     let result = read(&mut env, &request_json)
         .and_then(|raw| {
-            crate::pskt::parse_pskt_request(&raw).map_err(|error| error.to_string())
+            serde_json::from_str::<PsktRequest>(&raw)
+                .map_err(|_| "invalid PSKT request".to_string())
         })
         .and_then(|request| prepare_pskt(&request).map_err(|e| e.to_string()))
         .and_then(|prepared| {
@@ -364,8 +353,8 @@ pub extern "system" fn Java_space_kasvault_wallet_SecureCore_signPskt(
         let secret = read_secret(&mut env, &secret)?;
         let request_json = read(&mut env, &request_json)?;
         let review_hash = read(&mut env, &review_hash)?;
-        let request = crate::pskt::parse_pskt_request(&request_json)
-            .map_err(|error| error.to_string())?;
+        let request: PsktRequest =
+            serde_json::from_str(&request_json).map_err(|_| "invalid PSKT request".to_string())?;
         let signed = sign_pskt(&secret, &request, &review_hash).map_err(|e| e.to_string())?;
         serde_json::to_string(&signed).map_err(|_| "serialization failed".to_string())
     })();
@@ -376,19 +365,6 @@ use jni::{
     sys::{jint, jstring},
     JNIEnv,
 };
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_space_kasvault_wallet_SecureCore_describeTrestly(mut env:JNIEnv,_class:JClass,raw:JString)->jstring {
- let result=read(&mut env,&raw).and_then(|r|crate::trestly::describe(&r).map_err(|e|e.to_string())).and_then(|v|serde_json::to_string(&v).map_err(|e|e.to_string()));output(&mut env,result.unwrap_or_else(error_json))
-}
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_space_kasvault_wallet_SecureCore_prepareTrestly(mut env:JNIEnv,_class:JClass,raw:JString)->jstring {
- let result=read(&mut env,&raw).and_then(|r|crate::trestly::prepare(&r).map_err(|e|e.to_string())).and_then(|v|serde_json::to_string(&v).map_err(|e|e.to_string()));output(&mut env,result.unwrap_or_else(error_json))
-}
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_space_kasvault_wallet_SecureCore_signTrestly(mut env:JNIEnv,_class:JClass,secret:JByteArray,raw:JString,hash:JString)->jstring {
- let result=(||{let secret=read_secret(&mut env,&secret)?;let raw=read(&mut env,&raw)?;let hash=read(&mut env,&hash)?;let v=crate::trestly::sign(&secret,&raw,&hash).map_err(|e|e.to_string())?;serde_json::to_string(&v).map_err(|e|e.to_string())})();output(&mut env,result.unwrap_or_else(error_json))
-}
 use serde_json::json;
 use zeroize::{Zeroize, Zeroizing};
 

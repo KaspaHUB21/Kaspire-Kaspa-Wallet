@@ -1,0 +1,94 @@
+/* Geometry and typography from the Flutter iOS source. No transformed root or
+   synthetic touch coordinates: all controls retain their native DOM hit area. */
+@font-face{font-family:KaspireRoboto;src:url('../assets/fonts/Roboto-Regular.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:KaspireRoboto;src:url('../assets/fonts/Roboto-Medium.ttf') format('truetype');font-style:normal;font-weight:500 600;font-display:swap}
+@font-face{font-family:KaspireRoboto;src:url('../assets/fonts/Roboto-Bold.ttf') format('truetype');font-style:normal;font-weight:700 800;font-display:swap}
+@font-face{font-family:KaspireRoboto;src:url('../assets/fonts/Roboto-Black.ttf') format('truetype');font-style:normal;font-weight:900;font-display:swap}
+body{font-family:KaspireRoboto,Roboto,Arial,sans-serif;font-size:14px;line-height:1.45}
+button{font-size:14px;font-weight:500;letter-spacing:.1px}
+.card{border-radius:18px;padding:18px}
+.field{padding:12px 16px}
+.field>span{font-size:12px;letter-spacing:.4px}
+input,textarea,select{font-size:16px}
+.segments button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px;font-size:14px}
+.segments .ui-icon{width:18px;height:18px}
+.asset-group>summary{display:flex;align-items:center;gap:16px;list-style:none;padding:16px 0;min-height:72px}
+.asset-group>summary::-webkit-details-marker{display:none}
+.asset-group>summary>.ui-icon:first-child{color:var(--accent)}
+.asset-group>summary>.ui-icon:last-child{color:var(--muted)}
+.asset-group[open]>summary>.ui-icon:last-child{rotate:180deg}
+.asset-group>summary strong{font-size:15px;font-weight:800;letter-spacing:.4px}
+.asset-group>summary small{display:block;font-size:12px;margin-top:3px}
+dialog{border-radius:28px;padding:24px;width:min(calc(100vw - 48px),560px)}
+dialog h2{font-size:24px;line-height:1.33;font-weight:400}
+dialog header{margin-bottom:16px}
+.app-header{min-height:64px}
+.app-header h1{font-size:22px;font-weight:400}
+.app-header .wordmark{display:block;height:19px;width:auto;max-width:100%;margin:0;object-fit:contain}
+.app-header>select{width:auto;max-width:38%;font-size:14px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:22px;background:var(--panel);color:inherit}
+.app-header>button{max-width:36%;overflow-wrap:anywhere}
+.app-content{scrollbar-gutter:auto}
+.bottom-nav{height:80px;gap:0;padding:0;background:var(--panel);border:0}
+.bottom-nav button{position:relative;isolation:isolate;min-height:80px;padding:12px 4px 10px;display:flex;flex-direction:column;justify-content:center;gap:4px;border-radius:0;font-size:12px;font-weight:700;letter-spacing:.5px;background:transparent}
+.bottom-nav button[aria-current=page]{background:transparent}
+.bottom-nav .nav-icon{display:grid;place-items:center;width:64px;height:32px;border-radius:18px}
+.bottom-nav button[aria-current=page] .nav-icon{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.ui-icon{width:24px;height:24px;display:inline-block;vertical-align:middle;flex:0 0 auto}
+.grid .ui-icon{width:30px;height:30px;margin-bottom:4px}
+.dashboard-actions{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.dashboard-actions button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:76px;padding:8px 5px;font-size:11px;font-weight:800;background:var(--panel);border-color:var(--line)}
+.dashboard-actions .ui-icon{width:24px;height:24px;margin:0}
+.wallet-balance{padding:24px;border-radius:28px;border-color:color-mix(in srgb,var(--accent) 40%,transparent);background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 22%,var(--panel)),var(--panel));box-shadow:0 8px 34px -8px color-mix(in srgb,var(--accent) 13%,transparent)}
+.wallet-name{font-size:17px;font-weight:900;margin:0 0 4px}
+.balance-label{font-size:12px;font-weight:800;letter-spacing:1.2px;margin:0}
+.wallet-balance .balance{font-size:38px;font-weight:900;letter-spacing:-1.5px;line-height:1.2;margin-top:12px}
+.wallet-balance .balance-refresh{display:flex;align-items:center;gap:6px;padding:6px 0;min-height:40px;border:0;background:transparent}
+.onboarding{position:relative;isolation:isolate;max-width:none;min-height:100svh;margin:0;padding:0;background:transparent}
+.onboarding-backdrop{position:fixed;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(circle 120vmin at 90% 15%,color-mix(in srgb,var(--accent) 20%,var(--background)),var(--background))}
+.onboarding-content{width:100%;max-width:600px;margin:auto;padding:calc(36px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))}
+.onboarding .onboarding-wordmark{display:block;width:auto;height:34px;max-width:100%;margin:0;object-fit:contain}
+.onboarding-install{display:flex;align-items:center;justify-content:center;gap:8px;min-height:40px;margin-top:24px;padding:8px 16px;border-radius:22px}
+.onboarding-icon{width:18px;height:18px;flex:0 0 auto}
+.onboarding .onboarding-title{font-family:KaspireRoboto,Roboto,Arial,sans-serif;font-size:42px;font-weight:900;line-height:.98;letter-spacing:-1.8px;margin:56px 0 0}
+.onboarding-description{margin:18px 0 0;color:var(--muted);font-size:17px;line-height:1.45}
+.onboarding-actions{display:grid;gap:12px;margin-top:42px}
+.onboarding-action{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:58px;padding:12px 16px;border-radius:18px;line-height:1.43;font-size:14px;font-weight:500;letter-spacing:.1px}
+.onboarding-divider{display:flex;align-items:center;gap:12px;margin:22px 0;color:var(--muted);font-size:11px;font-weight:800}
+.onboarding-divider>span{height:1px;background:var(--line);flex:1}
+.onboarding-watch-field{display:block}
+.onboarding-watch-field textarea{display:block;width:100%;height:84px;min-height:84px;padding:18px 16px;resize:none;border:1px solid var(--line);border-radius:18px;background:var(--panel);font-size:16px;line-height:24px;color:inherit}
+.onboarding-watch-field textarea:placeholder-shown{padding-top:28px}
+.onboarding-watch-field textarea::placeholder{color:var(--muted);opacity:1}
+.onboarding-open{margin-top:14px;font-weight:900;letter-spacing:.8px}
+.onboarding-notice{display:flex;align-items:flex-start;gap:12px;margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--muted);font-size:14px;line-height:1.35}
+.onboarding-notice .onboarding-icon{width:21px;height:21px;color:var(--accent)}
+.onboarding-notice p{margin:0}
+html[data-theme=neptune] .onboarding-backdrop,html[data-theme=hub21] .onboarding-backdrop,html[data-theme=glacier] .onboarding-backdrop{background:transparent}
+html[data-theme=neptune] #root,html[data-theme=hub21] #root,html[data-theme=glacier] #root{background:transparent}
+html[data-theme=neptune] .bottom-nav button,html[data-theme=hub21] .bottom-nav button,html[data-theme=glacier] .bottom-nav button{background:transparent;color:var(--muted)}
+html[data-theme=neptune] .bottom-nav button[aria-current=page],html[data-theme=hub21] .bottom-nav button[aria-current=page],html[data-theme=glacier] .bottom-nav button[aria-current=page]{color:var(--accent)}
+html[data-theme=cypherpunk] body{font-family:ui-monospace,monospace}
+@media(max-width:360px){dialog{width:calc(100vw - 32px);padding:20px}.app-header{gap:8px;padding:10px 12px}}
+.app-content{position:relative}
+.pull-indicator{position:absolute;top:8px;left:16px;right:16px;z-index:3;display:flex;justify-content:center;align-items:center;gap:8px;pointer-events:none;padding:8px;border-radius:18px;background:var(--panel);color:var(--accent)}
+.navigation-ornament{display:none;pointer-events:none}
+.brand.wordmark{display:block;width:220px;height:34px}
+.brand-image{display:block;width:100%;height:100%;background:var(--accent);-webkit-mask:url('/assets/branding/kaspire_wordmark.png') center/contain no-repeat;mask:url('/assets/branding/kaspire_wordmark.png') center/contain no-repeat}
+.brand-tagline{display:none}
+html[data-theme=hub21] .brand-image{background:linear-gradient(135deg,#fff,#dfe0dc 35%,#ffe4a4 57%,#bf8c30 78%,#ffe8b6)}
+html[data-theme=glacier] .brand-image{background:linear-gradient(135deg,#173a47,#4e6d91,#087f86,#8c78a8)}
+html[data-theme=neptune] .brand.wordmark{height:57px}
+html[data-theme=neptune] .brand-image{height:34px;background:#9cf8f0}
+html[data-theme=neptune] .brand-tagline{display:block;font:21px/1.1 NeptuneScript,serif;letter-spacing:0;color:#d7f3ec;text-shadow:0 0 4px #001820;white-space:nowrap}
+.onboarding .brand.onboarding-wordmark{width:226px;height:34px}
+.app-header .brand.wordmark{width:126px;height:19px}
+html[data-theme=neptune] .app-header .brand.wordmark{height:42px}
+html[data-theme=neptune] .app-header .brand-image{height:19px}
+html[data-theme=hub21] .wallet-balance,html[data-theme=glacier] .wallet-balance{position:relative}
+@media(min-width:380px){html[data-theme=hub21] .wallet-balance::after,html[data-theme=glacier] .wallet-balance::after{content:'';position:absolute;right:18px;bottom:24px;width:86px;height:86px;pointer-events:none;border-radius:50%;border:4px double var(--accent);background:url('/assets/branding/kaspire_app_icon_v4.png') center/60% no-repeat,linear-gradient(135deg,var(--panel),var(--line));box-shadow:inset 0 0 0 3px var(--background),0 3px 8px #0005}html[data-theme=hub21] .wallet-balance>.balance,html[data-theme=hub21] .wallet-balance>.fiat-balance,html[data-theme=glacier] .wallet-balance>.balance,html[data-theme=glacier] .wallet-balance>.fiat-balance{padding-right:86px}}
+html[data-theme=neptune] .bottom-nav{height:122px;grid-template-rows:80px 42px}
+html[data-theme=neptune] .navigation-ornament{display:flex;grid-column:1/-1;flex-direction:column;align-items:center;color:#e9d8a4}
+.navigation-ornament svg{height:23px;width:min(340px,90%)}
+.navigation-ornament small{font-size:8px;letter-spacing:4px;color:#c4e3dd}
+html[data-theme=neptune] .wallet-assets{position:relative;isolation:isolate}
+html[data-theme=neptune] .wallet-assets::before{content:'';position:absolute;inset:0;z-index:-1;background:url('/assets/themes/neptune/assets-ornament.png') bottom right/280px auto no-repeat;opacity:.48;pointer-events:none}

@@ -1,0 +1,90 @@
+/* Paperwhite: original brand alpha masks, printed ink and neutral book paper.
+   Decorative views contain no controls. The independent lock screen is excluded. */
+.paperwhite-landscape,.paperwhite-balance-art,.paperwhite-assets-toggle{display:none}
+.icon-paperwhite{display:none}
+.wallet-inventory{display:contents}
+html[data-theme=paperwhite]{--text:#151515;--paper-grain:url('/assets/themes/paperwhite/paper-grain.svg');color-scheme:light}
+html[data-theme=paperwhite]:not([data-lock-screen=true]) body{
+ background:#ededed var(--paper-grain) repeat;font-family:Georgia,'Times New Roman',serif;color:#151515;
+}
+html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding):not(:has([data-nft-artwork])){filter:grayscale(1)}
+html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding),html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding) *{-webkit-tap-highlight-color:#0001;accent-color:#222;caret-color:#222}
+html[data-theme=paperwhite]:not([data-lock-screen=true]) ::selection{background:#aaa;color:#111}
+html[data-theme=paperwhite]:not([data-lock-screen=true]) :is(#root,.onboarding-backdrop){background:transparent}
+/* A descendant cannot undo its ancestor's grayscale. Keep just the branches
+   containing actual NFT art unfiltered; their non-NFT sibling branches remain
+   monochrome. No image URL or external metadata controls this classification. */
+html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding):has([data-nft-artwork]){filter:none}
+html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding):has([data-nft-artwork]) :is(:has([data-nft-artwork])),html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding):has([data-nft-artwork]){color:#151515}
+html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding):has([data-nft-artwork]) :has([data-nft-artwork])>:not(:has([data-nft-artwork])):not([data-nft-artwork]),html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding):has([data-nft-artwork])>:not(:has([data-nft-artwork])):not([data-nft-artwork]){filter:grayscale(1)}
+html[data-theme=paperwhite] .app-shell{padding-bottom:0}
+html[data-theme=paperwhite] :is(button,input,select,textarea){font-family:inherit;accent-color:#222}
+html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding) *,html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding) *::before,html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding) *::after{animation:none!important;transition:none!important;text-shadow:none}
+html[data-theme=paperwhite] :is(.card,.field,.settings-section,.settings-navigation,.setting-tile,.wallet-manager-card,dialog,.onboarding-notice,.seed-word,.receive-selector){
+ color:#151515;background:#ededed var(--paper-grain) repeat;border:1.3px solid #282828;border-radius:17px;box-shadow:none;
+}
+html[data-theme=paperwhite] button{background:#222;color:#f4f4f4;border:1.4px solid #222;box-shadow:none;font-weight:700}
+html[data-theme=paperwhite] button.secondary{color:#191919;background:#ededed var(--paper-grain) repeat}
+html[data-theme=paperwhite] :is(.asset-row,.wallet-select,.icon-action,.wallet-address-copy,.segments button,.top-tabs button){background:transparent;color:inherit;border:0;box-shadow:none}
+html[data-theme=paperwhite] :is(button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible){outline:2px solid #222;outline-offset:3px}
+html[data-theme=paperwhite] .app-header{color:#171717;background:#ededed var(--paper-grain);border-color:#333}
+html[data-theme=paperwhite] .app-header.home-header{background:transparent;border:0;min-height:72px;padding:18px 16px 8px;gap:4px}
+html[data-theme=paperwhite] .app-header .brand.wordmark{width:160px;height:24px}
+html[data-theme=paperwhite] .brand-image{background:#141414;filter:none}
+html[data-theme=paperwhite] .brand-tagline{display:none}
+html[data-theme=paperwhite] .app-header .icon-action{border:0;background:transparent;box-shadow:none;color:#151515;min-width:36px;width:36px;padding:6px}
+html[data-theme=paperwhite] .network-picker{background:transparent;border:1.6px solid #171717;gap:5px;padding:0 10px;height:32px}
+html[data-theme=paperwhite] .network-picker select{font:700 11px/1 Georgia,'Times New Roman',serif;min-height:30px;color:#151515}
+html[data-theme=paperwhite] .network-status-dot{background:#171717}
+html[data-theme=paperwhite] .app-content:has(.wallet-balance)>.screen-content{padding-top:0;padding-bottom:0;min-height:calc(100% - 72px);display:flex;flex-direction:column}
+html[data-theme=paperwhite] :is(.paperwhite-landscape,.wallet-balance,.dashboard-actions,.paperwhite-assets-toggle){flex-shrink:0}
+html[data-theme=paperwhite] .paperwhite-landscape{display:block;pointer-events:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+html[data-theme=paperwhite] .paperwhite-landscape-header{width:calc(100% + 40px);max-width:none;margin:0 -20px;aspect-ratio:998/285;height:auto;max-height:190px}
+html[data-theme=paperwhite] .wallet-balance{position:relative;isolation:isolate;padding:12px 14px 17px;border:1.6px solid #161616;border-radius:22px;box-shadow:none;margin:0 0 8px;min-height:176px}
+html[data-theme=paperwhite] .wallet-name{font:700 23px/1.1 Georgia,'Times New Roman',serif;color:#141414;margin:0 0 4px}
+html[data-theme=paperwhite] .balance-label{font:700 14px/1.1 Georgia,'Times New Roman',serif;color:#222;letter-spacing:0}
+html[data-theme=paperwhite] .wallet-balance .balance{font:700 34px/1.15 Georgia,'Times New Roman',serif;color:#111;letter-spacing:-.65px;margin:12px 0 0;padding-right:62px;white-space:nowrap;overflow-wrap:normal}
+html[data-theme=paperwhite] .balance-value{display:inline-block;white-space:nowrap}
+html[data-theme=paperwhite] .wallet-balance .fiat-balance{font:700 17px/1.2 Georgia,'Times New Roman',serif;color:#222;margin:10px 0 0;padding-right:62px}
+html[data-theme=paperwhite] .wallet-balance .top-line{position:relative;z-index:1}
+html[data-theme=paperwhite] .wallet-balance .icon-action{border:0;background:transparent;box-shadow:none;color:#151515;padding:0;min-height:26px;width:26px;align-self:flex-start}
+html[data-theme=paperwhite] .wallet-balance .icon-action .ui-icon{width:26px;height:26px}
+html[data-theme=paperwhite] .paperwhite-balance-art{display:block;position:absolute;inset:0;pointer-events:none;z-index:-1;border-radius:inherit;overflow:hidden}
+html[data-theme=paperwhite] .paperwhite-landscape-balance{position:absolute;right:0;bottom:-1px;width:72%;max-width:240px;height:auto;aspect-ratio:818/310;opacity:.85;-webkit-mask-image:linear-gradient(90deg,transparent,#000 24%,#000 68%,transparent),linear-gradient(180deg,transparent,#000 26%);mask-image:linear-gradient(90deg,transparent,#000 24%,#000 68%,transparent),linear-gradient(180deg,transparent,#000 26%);-webkit-mask-composite:source-in;mask-composite:intersect}
+html[data-theme=paperwhite] .paperwhite-logo{position:absolute;right:0;bottom:12px;width:100px;height:112px;background:#151515;-webkit-mask:url('/assets/branding/kaspire_app_icon_v4.png') center/contain no-repeat;mask:url('/assets/branding/kaspire_app_icon_v4.png') center/contain no-repeat}
+html[data-theme=paperwhite] .dashboard-actions{gap:5px;margin:8px 0 10px}
+html[data-theme=paperwhite] .dashboard-actions button{background:#ededed var(--paper-grain);color:#151515;border:1.5px solid #1b1b1b;border-radius:16px;min-height:clamp(65px,9.5dvh,82px);gap:4px;padding:8px 2px;font:700 13px/1.1 Georgia,'Times New Roman',serif;letter-spacing:-.1px;box-shadow:none}
+html[data-theme=paperwhite] .dashboard-actions .ui-icon{height:28px;width:28px;stroke-width:1.9;color:#151515;margin:0}
+html[data-theme=paperwhite] .has-neptune-variant>.icon-default{display:none}
+html[data-theme=paperwhite] .has-neptune-variant>.icon-neptune{display:inline}
+html[data-theme=paperwhite] .has-paperwhite-variant>:is(.icon-default,.icon-neptune){display:none}
+html[data-theme=paperwhite] .has-paperwhite-variant>.icon-paperwhite{display:inline}
+html[data-theme=paperwhite] .wallet-section-heading{display:none}
+html[data-theme=paperwhite] .paperwhite-assets-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:38px;padding:7px 15px;border:1.5px solid #1b1b1b;border-radius:24px;background:#ededed var(--paper-grain);color:#171717;font:700 16px/1.25 Georgia,'Times New Roman',serif;margin:0}
+html[data-theme=paperwhite] .paperwhite-assets-toggle .ui-icon{height:20px;width:20px;rotate:-90deg}
+html[data-theme=paperwhite] .paperwhite-assets-toggle[aria-expanded=true] .ui-icon{rotate:0deg}
+html[data-theme=paperwhite] .wallet-inventory:not(.inventory-open){display:none}
+html[data-theme=paperwhite] .wallet-inventory.inventory-open{display:block;margin-top:14px}
+html[data-theme=paperwhite] .paperwhite-landscape-footer{width:calc(100% + 40px);max-width:none;margin:auto -20px 0;aspect-ratio:998/255;height:auto;min-height:90px;max-height:210px}
+html[data-theme=paperwhite] .bottom-nav{height:84px;margin:0 14px max(10px,env(safe-area-inset-bottom));padding:0;border:1.6px solid #1b1b1b;border-radius:18px;background:#ededed var(--paper-grain);box-shadow:none;overflow:hidden}
+html[data-theme=paperwhite] .bottom-nav button{min-height:72px;color:#151515;border:0;background:transparent;box-shadow:none;font:700 14px/1.1 Georgia,'Times New Roman',serif;padding:7px 2px;gap:4px;letter-spacing:0}
+html[data-theme=paperwhite] .bottom-nav .nav-icon{width:54px;height:27px;border-radius:18px}
+html[data-theme=paperwhite] :is(.app-shell,dialog,.onboarding) img:not([data-nft-artwork]){filter:grayscale(1)}
+html[data-theme=paperwhite] [data-nft-artwork]{filter:none}
+html[data-theme=paperwhite] .bottom-nav .ui-icon{width:25px;height:25px}
+html[data-theme=paperwhite] .bottom-nav button[aria-current=page] .nav-icon{background:#292929;color:#f1f1f1}
+html[data-theme=paperwhite] .navigation-ornament{display:none}
+html[data-theme=paperwhite] :is(.segments button[aria-selected=true],.top-tabs button[aria-selected=true]){background:#292929;color:#f3f3f3}
+html[data-theme=paperwhite] .segments{border:1.3px solid #222;background:#ededed var(--paper-grain)}
+html[data-theme=paperwhite] dialog::backdrop{background:#2228;backdrop-filter:none}
+html[data-theme=paperwhite] .page-dialog{background:#ededed var(--paper-grain)}
+html[data-theme=paperwhite] .page-dialog>header{background:#ededed var(--paper-grain);border-bottom:1px solid #888}
+html[data-theme=paperwhite] .error{color:#202020;border:1.5px dashed #353535;background:#e2e2e2 var(--paper-grain);font-weight:700}
+html[data-theme=paperwhite] .success{border:2.5px double #333}
+html[data-theme=paperwhite] :is(.diagnostic-fail,.seed-word.invalid){border:2px dashed #333}
+html[data-theme=paperwhite] :is(.qr,.receive-qr){background:#fff;box-shadow:none}
+html[data-theme=paperwhite] :is(.receive-qr,.swap-result-icon){border:1.5px solid #333}
+html[data-theme=paperwhite] .onboarding-title{font-family:Georgia,'Times New Roman',serif}
+@media(max-width:359px){html[data-theme=paperwhite] .app-header.home-header{padding:14px 8px 8px;gap:2px}html[data-theme=paperwhite] .app-header .brand.wordmark{width:112px;height:21px}html[data-theme=paperwhite] .network-picker{padding:0 8px;gap:4px}html[data-theme=paperwhite] .network-picker select{font-size:10px}html[data-theme=paperwhite] .dashboard-actions button{font-size:11.5px;min-height:62px}html[data-theme=paperwhite] .wallet-name{font-size:21px}}
+@media(min-width:700px){html[data-theme=paperwhite] .paperwhite-landscape-header,html[data-theme=paperwhite] .paperwhite-landscape-footer{width:calc(100% + 48px);margin-left:-24px;margin-right:-24px}html[data-theme=paperwhite] .dashboard-actions button{font-size:16px;min-height:76px}html[data-theme=paperwhite] .paperwhite-logo{width:100px;height:120px;right:18px;bottom:10px}html[data-theme=paperwhite] .wallet-balance :is(.balance,.fiat-balance){padding-right:100px}html[data-theme=paperwhite] .wallet-balance{padding:20px 24px;min-height:170px}}
+@media(max-height:650px){html[data-theme=paperwhite] .paperwhite-landscape-header{max-height:80px}html[data-theme=paperwhite] .paperwhite-landscape-footer{max-height:100px}}

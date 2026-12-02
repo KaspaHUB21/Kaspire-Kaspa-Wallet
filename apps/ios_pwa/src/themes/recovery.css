@@ -1,0 +1,37 @@
+/* Native DOM version of MainActivity.recoveryView: two columns, numbered
+   fields, scrollable words/passphrase and a fixed pair of footer actions. */
+dialog.recovery-flow{position:fixed;inset:0;width:100%;max-width:600px;height:100dvh;max-height:100dvh;margin:auto;padding:0;border:0;border-radius:0;background:var(--background);overflow:hidden}
+.recovery-flow>form{height:100%;display:flex;flex-direction:column;padding:calc(24px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));min-height:0}
+.recovery-flow header{display:block;flex:0 0 auto;margin:0}
+.recovery-flow h1{font-size:27px;line-height:1.18;font-weight:900;letter-spacing:-.6px;margin:0}
+.recovery-flow header p{font-size:14px;line-height:1.35;color:var(--muted);margin:10px 0 16px}
+.recovery-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 0 12px;scroll-padding:12px}
+.recovery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 12px}
+.recovery-word{position:relative;min-width:0}
+.recovery-word[hidden]{display:none}
+.recovery-word>label{display:grid;grid-template-columns:26px minmax(0,1fr);align-items:center;gap:4px}
+.recovery-word label>span{font-size:11px;text-align:center;color:var(--accent)}
+.recovery-word input{display:block;width:100%;min-height:46px;padding:10px 8px;border:1px solid var(--accent);border-radius:12px;background:var(--panel);color:inherit;font-size:16px;line-height:24px}
+.recovery-word input:read-only{opacity:1}
+.recovery-word input::placeholder{color:var(--muted)}
+.recovery-word.invalid input{border-color:#ff8a80;box-shadow:0 0 0 1px #ff8a80}
+.recovery-word>small{display:block;color:#ff8a80;font-size:11px;line-height:1.3;margin:4px 0 0 30px}
+.recovery-suggestions{position:absolute;z-index:5;top:100%;left:30px;right:0;background:var(--panel);border:1px solid var(--accent);border-radius:12px;box-shadow:0 4px 18px #0009;max-height:220px;overflow:auto}
+.recovery-suggestions button{display:block;width:100%;min-height:42px;border:0;border-radius:0;margin:0;padding:8px 10px;background:transparent;color:var(--accent);font-size:15px;text-align:left}
+.recovery-length{display:flex;gap:12px;margin:0 4px 12px}
+.recovery-length legend{font-size:11px;font-weight:700;color:var(--muted);margin:0 0 7px}
+.recovery-length label{flex:1;display:flex;align-items:center;gap:8px;min-height:52px;font-size:14px;font-weight:700}
+.recovery-length input{width:22px;height:22px;min-height:22px;margin:0;accent-color:var(--accent);flex:0 0 auto}
+.recovery-passphrase{padding:4px 4px 10px}
+.recovery-flow .check{align-items:flex-start;line-height:1.35;font-size:14px;gap:10px}
+.recovery-flow input[type=checkbox]{accent-color:var(--accent);margin:0;width:22px;height:22px;min-height:22px;flex:0 0 auto}
+.recovery-passphrase-toggle{font-weight:700;color:var(--accent)}
+.recovery-warning{color:#ffb74d;font-size:12.5px;line-height:1.4}
+.recovery-passphrase .field{border-color:var(--accent);border-radius:12px;padding:8px 12px;margin:5px 0}
+.recovery-passphrase .field>input{min-height:32px;padding:4px 0}
+.recovery-status{flex:0 0 auto;max-height:22dvh;overflow:auto}
+.recovery-status .error{margin:6px 4px 8px;padding:8px;border:0;background:transparent;font-size:13px}
+.recovery-flow footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;flex:0 0 auto;padding-top:4px}
+.recovery-flow footer button{margin:0;min-height:54px;border-radius:14px;padding:10px 8px;font-size:14px;font-weight:700;line-height:1.35}
+.recovery-flow footer button:disabled{cursor:default}
+@media(max-width:350px){.recovery-flow>form{padding-left:12px;padding-right:12px}.recovery-word>label{grid-template-columns:22px minmax(0,1fr)}.recovery-grid{gap:8px 4px}.recovery-suggestions{left:26px}}

@@ -2777,7 +2777,6 @@ dependencies = [
  "kaspa-hashes 2.1.0",
  "kaspa-txscript 2.1.0",
  "kaspa-txscript-errors 2.1.0",
- "kusdt-kaspa",
  "ml-dsa",
  "ml-kem",
  "rlp",

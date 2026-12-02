@@ -1,0 +1,3 @@
+import {useEffect} from 'react';
+/** Best-effort background privacy; not an OS screenshot/capture prevention API. */
+export function SensitiveLifecycle(){useEffect(()=>{const sync=()=>{document.documentElement.dataset.sensitiveHidden=document.visibilityState==='hidden'?'true':'false';},hide=()=>{document.documentElement.dataset.sensitiveHidden='true';};sync();document.addEventListener('visibilitychange',sync);window.addEventListener('pagehide',hide);window.addEventListener('pageshow',sync);return()=>{document.removeEventListener('visibilitychange',sync);window.removeEventListener('pagehide',hide);window.removeEventListener('pageshow',sync);};},[]);return <div className="sensitive-curtain" aria-hidden="true"/>;}

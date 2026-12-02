@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+export async function checkUpdateBanner({page,screenshot,password}){
+ await page.addInitScript(()=>{if(sessionStorage.getItem('update-banner-fixture')!=='1')return;const waiting={postMessage:message=>{window.__updateBannerMessage=message;}};Object.defineProperty(navigator.serviceWorker,'register',{configurable:true,value:async()=>({waiting,installing:null,scope:location.origin+'/',active:{},update:async()=>{},addEventListener(){}})});});
+ await page.evaluate(()=>{sessionStorage.setItem('update-banner-fixture','1');history.replaceState(null,'','#/wallet');});
+ try{
+  await page.reload();await page.getByRole('button',{name:'Update Kaspire',exact:true}).waitFor();assert.equal(await page.locator('.app-update-banner').count(),0);await page.getByLabel('Enter wallet password',{exact:true}).fill(password);await page.getByRole('button',{name:'Unlock',exact:true}).tap();await page.getByRole('navigation').waitFor();
+  const banner=page.locator('.app-update-banner');await banner.waitFor();const themes=['midnight','paperwhite','cosmic','hub21','neptune','glacier','emerald','amethyst','sakura','crimson','phoenix','cypherpunk'];
+  for(const theme of themes){await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);for(const width of [320,390,768]){await page.setViewportSize({width,height:844});const box=await banner.boundingBox();assert(box&&box.y>=0&&box.y<10&&box.height>=48,'Top banner visible '+theme+' '+width);assert(await banner.evaluate(e=>e.scrollWidth<=e.clientWidth+1));}}
+  await page.setViewportSize({width:390,height:844});await page.getByRole('navigation').getByRole('button',{name:'Send',exact:true}).tap();await banner.waitFor();await page.locator('.app-content').evaluate(e=>e.scrollTop=300);assert((await banner.boundingBox()).y<10,'Update stays visible while scrolling');await screenshot(page,'unlocked-update-banner');
+  await banner.getByRole('button',{name:'Update Kaspire',exact:true}).tap();await page.waitForFunction(()=>window.__updateBannerMessage?.type==='ACTIVATE_SAFE');await page.getByRole('button',{name:'Unlock',exact:true}).waitFor();assert.equal(await page.getByRole('navigation').count(),0,'Update activation first locks the wallet');
+  console.log('Built update banner: locked AND unlocked, always visible at top/while scrolling, all themes/320–768px, activation locks the real wallet before requesting safe Service Worker activation.');
+ }finally{await page.evaluate(()=>{sessionStorage.removeItem('update-banner-fixture');localStorage.setItem('kaspire.react.theme','midnight');});await page.setViewportSize({width:390,height:844});}
+}

@@ -1,0 +1,17 @@
+.compat-screen{box-sizing:border-box;min-height:100vh;min-height:100svh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:48px 24px;padding:calc(48px + env(safe-area-inset-top,0px)) calc(24px + env(safe-area-inset-right,0px)) calc(48px + env(safe-area-inset-bottom,0px)) calc(24px + env(safe-area-inset-left,0px));background:radial-gradient(ellipse at 50% 28%,#0e282d 0%,#050a0d 68%);color:#e8f5f5;font:16px/1.65 system-ui,-apple-system,BlinkMacSystemFont,sans-serif;text-align:center}
+.compat-only,.compat-only body,.compat-only #root{margin:0;min-height:100%;background:#050a0d}
+.compat-content{width:100%;max-width:480px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:0}
+.compat-logo{display:block;width:144px;height:144px;object-fit:contain;margin:0 0 22px}
+.compat-wordmark{display:block;width:248px;max-width:100%;height:auto;object-fit:contain;margin:0 0 30px}
+.compat-screen h1{font:700 24px/1.3 system-ui,-apple-system,BlinkMacSystemFont,sans-serif;margin:0 0 16px;color:#e8f5f5}
+.compat-screen p{max-width:100%;margin:0 0 18px;overflow-wrap:anywhere;color:#b7cbd0}
+.compat-screen .compat-message{font-size:18px;color:#e8f5f5}
+.compat-screen .compat-warning{padding:14px;border:1px solid #64878c;border-radius:16px}
+.compat-screen .compat-download{display:inline-block;max-width:100%;padding:13px 22px;border:1px solid #6cddd1;border-radius:28px;background:#6cddd1;color:#05201f;font-weight:650;text-decoration:none;overflow-wrap:anywhere}
+.compat-screen .compat-download:hover{background:#93eee4}
+.compat-screen .compat-download:focus-visible{outline:3px solid #e8f5f5;outline-offset:5px}
+.install-steps{box-sizing:border-box;width:100%;margin:0 0 24px;padding:0 0 0 1.65em;text-align:start;color:#e8f5f5}
+.install-steps li{padding-inline-start:.3em}
+.install-steps li+li{margin-block-start:.65em}
+.install-steps li::marker{font-weight:700;color:#6cddd1}
+@media(max-height:600px){.compat-screen{padding-top:28px;padding-bottom:28px}.compat-logo{width:104px;height:104px;margin-bottom:16px}.compat-wordmark{margin-bottom:24px}}
