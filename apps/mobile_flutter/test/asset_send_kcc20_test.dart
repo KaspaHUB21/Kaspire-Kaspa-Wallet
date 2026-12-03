@@ -36,12 +36,21 @@ class SendApi extends KaspaApi {
   SendApi(this.count, {this.initialSnapshot});
   final int count;
   final WalletSnapshot? initialSnapshot;
-  int walletLoads = 0, waits = 0, proofs = 0;
+  int walletLoads = 0, waits = 0, proofs = 0, acceptanceChecks = 0;
   bool accepted = true;
   final broadcasts = <String>[];
   @override
-  Future<bool> isKcc20TransactionAccepted(String transactionId) async =>
-      accepted;
+  Future<bool> isKcc20TransactionAccepted(String transactionId) async {
+    acceptanceChecks++;
+    return accepted;
+  }
+
+  @override
+  Future<bool> kcc20PlanTransactionAccepted(String transactionId) async {
+    acceptanceChecks++;
+    return accepted;
+  }
+
   @override
   Future<String> broadcastKcc20(String wrpcJson,
       {String? expectedTransactionId}) async {
@@ -427,32 +436,75 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-      'saved standard continuation waits for balance then prepares once, no wallet rescan',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({
-      'kaspire_pending_kcc20_compound_$address': jsonEncode({
-        'transactionId': 'a' * 64,
-        'operation': {
-          'covenantId': cid,
-          'standard': 'kcc20',
-          'intendedRecipient': 'kaspa:recipient',
-          'intendedAmount': '80',
-          'intendedDisplayAmount': '80',
-          'completedSteps': 0
-        }
-      })
-    });
-    final api = SendApi(1);
-    await open(tester, api);
-    await tester.tap(find.text('Continue KCC20 transfer'));
-    await tester.pumpAndSettle();
-    expect(api.waits, 1);
-    expect(api.proofs, 1);
-    expect(api.walletLoads, 1);
-    expect(requests.single['recipient'], 'kaspa:recipient');
-    expect(requests.single['amount'], 80);
-    expect(tester.takeException(), isNull);
-  });
+    'hard abort works without checking the network and enables a fresh review',
+    (tester) async {
+      final key = 'kaspire_pending_kcc20_compound_$address';
+      const otherKey = 'kaspire_pending_kcc20_compound_kaspa:other';
+      final raw = jsonEncode({
+        'operation': {'recipient': 'kaspa:old', 'covenantId': cid},
+        'signedPlan': {
+          'sender': address,
+          'nextStep': 0,
+          'reviewHash': '8' * 64,
+          'transactions': [
+            {'transactionId': '9' * 64, 'signedTxJson': 'already-signed'},
+          ],
+        },
+      });
+      SharedPreferences.setMockInitialValues({key: raw, otherKey: 'unchanged'});
+      final api = SendApi(7);
+      await open(tester, api);
+      final abort = find.text('Abort saved KCC20 transfer');
+      final prefs = await SharedPreferences.getInstance();
+      await tester.tap(abort);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep transfer'));
+      await tester.pumpAndSettle();
+      expect(prefs.getString(key), raw);
+      await tester.tap(abort);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('can charge you twice'), findsOneWidget);
+      await tester.tap(find.text('Abort transfer'));
+      await tester.pumpAndSettle();
+      expect(prefs.getString(key), isNull);
+      expect(prefs.getString(otherKey), 'unchanged');
+      expect(find.text('Continue KCC20 transfer'), findsNothing);
+      expect(api.acceptanceChecks, 0);
+      expect(api.broadcasts, isEmpty);
+      await prepare(tester);
+      expect(requests, hasLength(1));
+      expect(api.broadcasts, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'saved standard continuation waits for balance then prepares once, no wallet rescan',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'kaspire_pending_kcc20_compound_$address': jsonEncode({
+          'transactionId': 'a' * 64,
+          'operation': {
+            'covenantId': cid,
+            'standard': 'kcc20',
+            'intendedRecipient': 'kaspa:recipient',
+            'intendedAmount': '80',
+            'intendedDisplayAmount': '80',
+            'completedSteps': 0,
+          },
+        }),
+      });
+      final api = SendApi(1);
+      await open(tester, api);
+      await tester.tap(find.text('Continue KCC20 transfer'));
+      await tester.pumpAndSettle();
+      expect(api.waits, 1);
+      expect(api.proofs, 1);
+      expect(api.walletLoads, 1);
+      expect(requests.single['recipient'], 'kaspa:recipient');
+      expect(requests.single['amount'], 80);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
       'saved final payments are checked or identically replayed, never duplicated',
       (tester) async {

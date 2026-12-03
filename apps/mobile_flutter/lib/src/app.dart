@@ -2425,12 +2425,22 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
     };
     late Map finalTx;
     try {
-      finalTx = await runKcc20PaymentPlan(plan, address,
+      finalTx = await withKcc20PlanLock(address, () async {
+        await prefs.reload();
+        if (prefs.getString(journalKey) != null) {
+          throw StateError('A KCC20 transfer is already saved.');
+        }
+        final completed = await runKcc20PaymentPlan(
+          plan,
+          address,
           save: (saved) async {
-            if (!await prefs.setString(journalKey,
-                jsonEncode({'operation': operation, 'signedPlan': saved}))) {
+            if (!await prefs.setString(
+              journalKey,
+              jsonEncode({'operation': operation, 'signedPlan': saved}),
+            )) {
               throw StateError(
-                  'Could not save KCC20 payment. No new transaction will be sent.');
+                'Could not save KCC20 payment. No new transaction will be sent.',
+              );
             }
           },
           accepted: api.kcc20PlanTransactionAccepted,
@@ -2438,21 +2448,29 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
             await api.broadcastKcc20(bytes, expectedTransactionId: id);
           },
           record: (tx) => ActivityStore().recordAssetTransfer(
-              wallet: address,
-              operation: (tx['operation'] as Map).cast<String, Object?>(),
-              transactionId: tx['transactionId'] as String,
-              timestamp: DateTime.now()),
+            wallet: address,
+            operation: (tx['operation'] as Map).cast<String, Object?>(),
+            transactionId: tx['transactionId'] as String,
+            timestamp: DateTime.now(),
+          ),
           check: () {
             if (!mounted)
               throw StateError(
-                  'KCC20 payment saved. Continue it from Send assets.');
-          });
+                'KCC20 payment saved. Continue it from Send assets.',
+              );
+          },
+        );
+        if (!await prefs.remove(journalKey)) {
+          throw StateError('Could not clear the confirmed KCC20 transfer.');
+        }
+        return completed;
+      });
     } catch (_) {
       throw const FormatException(
-          'The KCC20 payment was signed. Its recovery plan is saved when storage is available. Check GothDAG payment status before paying again; use Continue KCC20 transfer in Send assets if needed.');
+        'The KCC20 payment was signed. Its recovery plan is saved when storage is available. Check GothDAG payment status before paying again; use Continue KCC20 transfer in Send assets if needed.',
+      );
     }
     final transactionId = finalTx['transactionId'] as String;
-    await prefs.remove(journalKey);
     await _dapps.respondResult(request, <String, Object?>{
       'transactionId': transactionId,
       'covenantId': covenantId,

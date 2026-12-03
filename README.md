@@ -42,7 +42,7 @@ dApps through WalletConnect v2; the extension provides the permissioned
 
 ## Current releases
 
-- Android app: [**0.11.141**, build **289**](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/releases/tag/v0.11.141)
+- Android app: [**0.11.150**, build **298**](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/releases/tag/v0.11.150)
 - Android package: `space.kaspire.wallet`
 - iOS PWA: [**0.2.63**](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/releases/tag/ios-v0.2.63) · [official release source](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/tree/ios-v0.2.63/apps/ios_pwa)
 - Browser extension package: [**0.5.34**](https://github.com/KaspaHUB21/Kaspire-Kaspa-Wallet/releases/tag/extension-v0.5.34) (ZIP availability is separate from Chrome Web Store approval)

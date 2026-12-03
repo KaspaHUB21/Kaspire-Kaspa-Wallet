@@ -613,137 +613,157 @@ class _AssetSendScreenState extends State<AssetSendScreen> {
       _status = 'Authorizing KCC20 covenant transfer…';
     });
     try {
-      if (operation['paymentPlan'] == true) {
-        if (_pendingCompound?['signedPlan'] != null) {
-          throw StateError(
-              'An approved plan is saved. Use Continue KCC20 transfer; do not sign again.');
-        }
-        final signed = await _security.signKcc20Plan(
-            request, review['reviewHash']! as String);
-        final steps = review['steps'] as List;
-        final transactions =
-            (signed['transactions'] as List).asMap().entries.map((entry) {
-          final step = steps[entry.key] as Map;
-          final terms = ((step['psktRequest'] as Map)['tradeSummary'] as Map);
-          final compound = entry.key + 1 < steps.length;
-          return {
-            ...(entry.value as Map),
-            'feeSompi': step['feeSompi'],
-            'operation': {
-              ...operation,
-              'recipient': compound ? widget.address : operation['recipient'],
-              'amount': terms['amount'].toString(),
-              'displayAmount': formatRawTokenAmount(
-                  BigInt.parse(terms['amount'].toString()),
-                  (request['decimals'] as num).toInt()),
-              'compound': compound,
-              if (compound) 'operationLabel': 'KCC20 auto-compound',
-            }
-          };
-        }).toList();
-        final continuation = <String, Object?>{
-          'operation': operation,
-          'signedPlan': {
-            'sender': widget.address,
-            'operation': operation,
-            'reviewHash': signed['reviewHash'],
-            'totalFeeSompi': signed['totalFeeSompi'],
-            'transactions': transactions,
-            'nextStep': 0,
-            'createdAt': DateTime.now().millisecondsSinceEpoch,
-          }
-        };
-        final prefs = await SharedPreferences.getInstance();
-        if (!await prefs.setString(_compoundKey, jsonEncode(continuation))) {
-          throw StateError(
-              'Could not save KCC20 plan. No transaction was sent.');
-        }
-        _pendingCompound = continuation;
-        await _resumeKcc20PaymentPlan();
-        return;
-      }
-      final signed = _kronTransfer
-          ? await _security.signPskt(request, review['reviewHash']! as String)
-          : await _security.signKcc20Transfer(
-              request,
-              review['reviewHash']! as String,
+      await withKcc20PlanLock(widget.address, () async {
+        await _requireCurrentKcc20Journal();
+        if (!mounted) return;
+        if (operation['paymentPlan'] == true) {
+          if (_pendingCompound?['signedPlan'] != null) {
+            throw StateError(
+              'An approved plan is saved. Use Continue KCC20 transfer; do not sign again.',
             );
-      if (mounted) {
-        setState(
-            () => _status = 'Transaction signed. Sending to Kaspa mainnet…');
-      }
-      final expectedTransactionId = signed['transactionId']! as String;
-      if (operation['compound'] == true) {
-        final continuation = <String, Object?>{
-          'operation': operation,
-          'transactionId': expectedTransactionId
-        };
-        await (await SharedPreferences.getInstance())
-            .setString(_compoundKey, jsonEncode(continuation));
-        if (mounted) setState(() => _pendingCompound = continuation);
-      }
-      if (operation['compound'] != true && _pendingCompound != null) {
-        final pendingOperation = _pendingCompound!['operation'] as Map;
-        if (pendingOperation['covenantId'] == operation['covenantId'] &&
-            pendingOperation['intendedRecipient'] == operation['recipient'] &&
-            pendingOperation['intendedAmount'] == operation['amount']) {
+          }
+          final signed = await _security.signKcc20Plan(
+            request,
+            review['reviewHash']! as String,
+          );
+          final steps = review['steps'] as List;
+          final transactions = (signed['transactions'] as List)
+              .asMap()
+              .entries
+              .map((entry) {
+                final step = steps[entry.key] as Map;
+                final terms =
+                    ((step['psktRequest'] as Map)['tradeSummary'] as Map);
+                final compound = entry.key + 1 < steps.length;
+                return {
+                  ...(entry.value as Map),
+                  'feeSompi': step['feeSompi'],
+                  'operation': {
+                    ...operation,
+                    'recipient': compound
+                        ? widget.address
+                        : operation['recipient'],
+                    'amount': terms['amount'].toString(),
+                    'displayAmount': formatRawTokenAmount(
+                      BigInt.parse(terms['amount'].toString()),
+                      (request['decimals'] as num).toInt(),
+                    ),
+                    'compound': compound,
+                    if (compound) 'operationLabel': 'KCC20 auto-compound',
+                  },
+                };
+              })
+              .toList();
           final continuation = <String, Object?>{
-            ..._pendingCompound!,
-            'finalPayment': {
-              'transactionId': expectedTransactionId,
-              'signedTxJson': signed['wrpcJson'],
+            'operation': operation,
+            'signedPlan': {
+              'sender': widget.address,
               'operation': operation,
-              'feeSompi': review['feeSompi']
-            }
+              'reviewHash': signed['reviewHash'],
+              'totalFeeSompi': signed['totalFeeSompi'],
+              'transactions': transactions,
+              'nextStep': 0,
+              'createdAt': DateTime.now().millisecondsSinceEpoch,
+            },
           };
-          await (await SharedPreferences.getInstance())
-              .setString(_compoundKey, jsonEncode(continuation));
+          final prefs = await SharedPreferences.getInstance();
+          if (!await prefs.setString(_compoundKey, jsonEncode(continuation))) {
+            throw StateError(
+              'Could not save KCC20 plan. No transaction was sent.',
+            );
+          }
           _pendingCompound = continuation;
+          await _resumeKcc20PaymentPlan();
+          return;
         }
-      }
-      final transactionId = await _api.broadcastKcc20(
-        signed['wrpcJson']! as String,
-        expectedTransactionId: expectedTransactionId,
-      );
-      if (transactionId.isEmpty) {
-        throw StateError('Broadcast was accepted without a transaction ID.');
-      }
-      if (operation['compound'] != true && _pendingCompound != null) {
-        final pendingOperation = (_pendingCompound!['operation'] as Map);
-        if (pendingOperation['covenantId'] == operation['covenantId'] &&
-            pendingOperation['intendedRecipient'] == operation['recipient'] &&
-            pendingOperation['intendedAmount'] == operation['amount']) {
-          await (await SharedPreferences.getInstance()).remove(_compoundKey);
-          _pendingCompound = null;
+        final signed = _kronTransfer
+            ? await _security.signPskt(request, review['reviewHash']! as String)
+            : await _security.signKcc20Transfer(
+                request,
+                review['reviewHash']! as String,
+              );
+        if (mounted) {
+          setState(
+            () => _status = 'Transaction signed. Sending to Kaspa mainnet…',
+          );
         }
-      }
-      await ActivityStore().recordAssetTransfer(
-        wallet: widget.address,
-        operation: operation,
-        transactionId: transactionId,
-        timestamp: DateTime.now(),
-      );
-      if (!mounted) return;
-      if (operation['compound'] == true) {
-        await _continueKcc20Compound(operation, transactionId);
-        return;
-      }
-      setState(() {
-        _working = false;
-        _status = null;
-        _kcc20Request = null;
-        _kcc20Review = null;
-        _receipt = <String, Object?>{
-          'operation': operation,
-          'recipient': operation['recipient'],
-          'revealTransactionId': transactionId,
-          'revealFeeSompi': review['feeSompi'],
-          'kcc20': true,
-          'kron': operation['standard'] == 'kron-native',
-          'mass': review['mass'],
-          'templateHash': review['templateHash'],
-        };
-        _kronTransfer = false;
+        final expectedTransactionId = signed['transactionId']! as String;
+        if (operation['compound'] == true) {
+          final continuation = <String, Object?>{
+            'operation': operation,
+            'transactionId': expectedTransactionId,
+          };
+          await (await SharedPreferences.getInstance()).setString(
+            _compoundKey,
+            jsonEncode(continuation),
+          );
+          if (mounted) setState(() => _pendingCompound = continuation);
+        }
+        if (operation['compound'] != true && _pendingCompound != null) {
+          final pendingOperation = _pendingCompound!['operation'] as Map;
+          if (pendingOperation['covenantId'] == operation['covenantId'] &&
+              pendingOperation['intendedRecipient'] == operation['recipient'] &&
+              pendingOperation['intendedAmount'] == operation['amount']) {
+            final continuation = <String, Object?>{
+              ..._pendingCompound!,
+              'finalPayment': {
+                'transactionId': expectedTransactionId,
+                'signedTxJson': signed['wrpcJson'],
+                'operation': operation,
+                'feeSompi': review['feeSompi'],
+              },
+            };
+            await (await SharedPreferences.getInstance()).setString(
+              _compoundKey,
+              jsonEncode(continuation),
+            );
+            _pendingCompound = continuation;
+          }
+        }
+        final transactionId = await _api.broadcastKcc20(
+          signed['wrpcJson']! as String,
+          expectedTransactionId: expectedTransactionId,
+        );
+        if (transactionId.isEmpty) {
+          throw StateError('Broadcast was accepted without a transaction ID.');
+        }
+        if (operation['compound'] != true && _pendingCompound != null) {
+          final pendingOperation = (_pendingCompound!['operation'] as Map);
+          if (pendingOperation['covenantId'] == operation['covenantId'] &&
+              pendingOperation['intendedRecipient'] == operation['recipient'] &&
+              pendingOperation['intendedAmount'] == operation['amount']) {
+            await (await SharedPreferences.getInstance()).remove(_compoundKey);
+            _pendingCompound = null;
+          }
+        }
+        await ActivityStore().recordAssetTransfer(
+          wallet: widget.address,
+          operation: operation,
+          transactionId: transactionId,
+          timestamp: DateTime.now(),
+        );
+        if (!mounted) return;
+        if (operation['compound'] == true) {
+          await _continueKcc20Compound(operation, transactionId);
+          return;
+        }
+        setState(() {
+          _working = false;
+          _status = null;
+          _kcc20Request = null;
+          _kcc20Review = null;
+          _receipt = <String, Object?>{
+            'operation': operation,
+            'recipient': operation['recipient'],
+            'revealTransactionId': transactionId,
+            'revealFeeSompi': review['feeSompi'],
+            'kcc20': true,
+            'kron': operation['standard'] == 'kron-native',
+            'mass': review['mass'],
+            'templateHash': review['templateHash'],
+          };
+          _kronTransfer = false;
+        });
       });
     } catch (e) {
       if (mounted) {
@@ -758,6 +778,113 @@ class _AssetSendScreenState extends State<AssetSendScreen> {
           _error = e.toString().replaceFirst('Bad state: ', '');
         });
       }
+    }
+  }
+
+  Future<SharedPreferences> _requireCurrentKcc20Journal() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final current = prefs.getString(_compoundKey);
+    final displayed = _pendingCompound == null
+        ? null
+        : jsonEncode(_pendingCompound);
+    if (current != displayed) {
+      if (mounted) {
+        setState(() {
+          _pendingCompound = current == null
+              ? null
+              : (jsonDecode(current) as Map).cast<String, Object?>();
+          _operation = null;
+          _kcc20Request = null;
+          _kcc20Review = null;
+          _kronTransfer = false;
+        });
+      }
+      throw StateError('The saved KCC20 transfer changed. Review it again.');
+    }
+    return prefs;
+  }
+
+  Future<void> _retrySavedKcc20() async {
+    if (_working) return;
+    setState(() => _working = true);
+    try {
+      await withKcc20PlanLock(widget.address, () async {
+        await _requireCurrentKcc20Journal();
+        final saved = _pendingCompound;
+        if (saved != null && mounted) {
+          await _continueKcc20Compound(
+            saved['operation'] as Map,
+            saved['transactionId'].toString(),
+          );
+        }
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted && _working) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _abortSavedKcc20() async {
+    if (_working || _pendingCompound == null) return;
+    final expected = jsonEncode(_pendingCompound);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Abort saved KCC20 transfer?'),
+        content: const Text(
+          'This permanently deletes the saved transfer from this device. '
+          'It cannot undo a transaction already sent to Kaspa. If the old '
+          'payment went through, paying again can charge you twice.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep transfer'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Abort transfer'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _working) return;
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      await withKcc20PlanLock(widget.address, () async {
+        if (_pendingCompound == null ||
+            jsonEncode(_pendingCompound) != expected) {
+          throw StateError(
+            'The saved KCC20 transfer changed. Review it again.',
+          );
+        }
+        final prefs = await _requireCurrentKcc20Journal();
+        if (!await prefs.remove(_compoundKey)) {
+          throw StateError('Could not delete the saved KCC20 transfer.');
+        }
+      });
+      if (!mounted) return;
+      setState(() {
+        _pendingCompound = null;
+        _operation = null;
+        _kcc20Request = null;
+        _kcc20Review = null;
+        _kronTransfer = false;
+        _receipt = null;
+        _status = 'Saved transfer deleted. You can start a new payment.';
+        _kind = _AssetKind.kcc20;
+        _recipient.clear();
+        _amount.clear();
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -1350,24 +1477,32 @@ class _AssetSendScreenState extends State<AssetSendScreen> {
       top: false,
       child: ListView(padding: const EdgeInsets.all(20), children: [
         if (_pendingCompound != null) ...[
-          const Text('KCC20 TRANSFER NOT COMPLETED',
+            const Text(
+              'KCC20 TRANSFER NOT COMPLETED',
               style: TextStyle(
-                  color: Color(0xFFFFC857), fontWeight: FontWeight.w900)),
-          Text(_pendingCompound!['signedPlan'] != null
-              ? 'An approved payment plan is saved. Continue sends only the exact already-approved transactions. No new signature or duplicate payment is created. The recipient is paid by the final transaction.'
-              : _pendingCompound!['finalPayment'] != null
+                color: Color(0xFFFFC857),
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            Text(
+              _pendingCompound!['signedPlan'] != null
+                  ? 'An approved payment plan is saved. Continue sends only the exact already-approved transactions. No new signature or duplicate payment is created. The recipient is paid by the final transaction.'
+                  : _pendingCompound!['finalPayment'] != null
                   ? 'Final payment confirmation is pending. Continue to check the existing transaction; no duplicate payment will be created.'
-                  : 'Self-compound confirmation is pending. The recipient has NOT been paid. Continue with a new review; every transaction still requires approval.'),
-          OutlinedButton(
-              onPressed: _working
-                  ? null
-                  : () => _continueKcc20Compound(
-                      _pendingCompound!['operation'] as Map,
-                      _pendingCompound!['transactionId'].toString()),
-              child: const Text('Continue KCC20 transfer')),
-          const SizedBox(height: 16),
-        ],
-        if (_refreshing) ...[
+                  : 'Self-compound confirmation is pending. The recipient has NOT been paid. Continue with a new review; every transaction still requires approval.',
+            ),
+            OutlinedButton(
+              onPressed: _working ? null : _retrySavedKcc20,
+              child: const Text('Continue KCC20 transfer'),
+            ),
+            if (isAndroidNative)
+              TextButton(
+                onPressed: _working ? null : _abortSavedKcc20,
+                child: const Text('Abort saved KCC20 transfer'),
+              ),
+            const SizedBox(height: 16),
+          ],
+          if (_refreshing) ...[
           const LinearProgressIndicator(),
           const SizedBox(height: 8),
           const Text('Refreshing asset balances…'),
@@ -1524,10 +1659,12 @@ class _AssetSendScreenState extends State<AssetSendScreen> {
               padding: const EdgeInsets.only(top: 14),
               child: Text(_error!,
                   style: const TextStyle(color: Color(0xFFFF8A65)))),
-        if (_working && _status != null) ...[
+        if (_status != null) ...[
           const SizedBox(height: 14),
-          const LinearProgressIndicator(),
-          const SizedBox(height: 8),
+          if (_working) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 8),
+          ],
           Hub21Readable(child: Text(_status!)),
         ],
         const SizedBox(height: 20),
