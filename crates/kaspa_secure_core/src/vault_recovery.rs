@@ -179,8 +179,33 @@ pub fn validate_capsule(raw: &str) -> Result<Value> {
     crate::covenant_vault::verify_opening(&terms, &key)?;
     Ok(data)
 }
+
+// WASM never returns the decrypted capsule to JavaScript. Consume its secret
+// field into a zeroizing allocation and return only the public record.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn split_capsule(raw: &str) -> Result<(Value, Option<Zeroizing<Vec<u8>>>)> {
+    let mut data: Value = serde_json::from_str(raw).map_err(|_| fail())?;
+    if data.get("record").is_none() {
+        return Ok((validate_record(raw)?, None));
+    }
+    let secret = match data["openingSecret"].take() {
+        Value::String(secret) => Zeroizing::new(secret),
+        _ => return Err(fail()),
+    };
+    let key = Zeroizing::new(hex::decode(secret.as_bytes()).map_err(|_| fail())?);
+    Ok((data["record"].take(), Some(key)))
+}
+
+fn wipe_capsule(data: &mut Value) {
+    if let Some(Value::String(secret)) = data.get_mut("openingSecret") {
+        secret.zeroize();
+    }
+}
 pub fn seal(password: &[u8], record: &str) -> Result<String> {
-    let record = validate_capsule(record)?;
+    let mut record = validate_capsule(record)?;
+    let plaintext = serde_json::to_vec(&record).map(Zeroizing::new).map_err(|_| fail());
+    wipe_capsule(&mut record);
+    let plaintext = plaintext?;
     let salt = random::<32>()?;
     let nonce = random::<24>()?;
     let (kem, signing, material) = keys(password, &salt)?;
@@ -201,7 +226,6 @@ pub fn seal(password: &[u8], record: &str) -> Result<String> {
     };
     let aad = serde_json::to_vec(&(&e.format, &e.salt, &e.nonce, &e.kem_ciphertext))
         .map_err(|_| fail())?;
-    let plaintext = Zeroizing::new(serde_json::to_vec(&record).map_err(|_| fail())?);
     e.ciphertext = hex::encode(
         XChaCha20Poly1305::new_from_slice(&key)
             .map_err(|_| fail())?
@@ -266,6 +290,6 @@ pub fn open(password: &[u8], raw: &str) -> Result<String> {
             .map_err(|_| fail())?,
     );
     let text = std::str::from_utf8(&plaintext).map_err(|_| fail())?;
-    validate_capsule(text)?;
+    wipe_capsule(&mut validate_capsule(text)?);
     Ok(text.into())
 }

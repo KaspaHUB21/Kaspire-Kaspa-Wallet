@@ -4,7 +4,8 @@ import {createServer} from 'node:http';
 import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,extname} from 'node:path';
-const native=JSON.parse(execFileSync('cargo',['run','--locked','--quiet','-p','kaspa_secure_core','--example','vault_browser_fixture'],{cwd:'../..',maxBuffer:2*1024*1024}).toString());
+const native=JSON.parse(process.env.KASPIRE_NATIVE_VAULT_FIXTURE ? await readFile(process.env.KASPIRE_NATIVE_VAULT_FIXTURE,'utf8') :
+  execFileSync('cargo',['run','--locked','--quiet','-p','kaspa_secure_core','--example','vault_browser_fixture'],{cwd:'../..',maxBuffer:2*1024*1024}).toString());
 const profile=await mkdtemp(join(tmpdir(),'kaspire-vault-ui-')),output=resolve('artifacts/covenant-vaults-ui');await mkdir(output,{recursive:true});
 const recovery=join(profile,'recovery.json');await writeFile(recovery,native.sealed);
 const fixture=(await readFile('tests/hub21-fixture.js','utf8'))+'\nconst vaultNative='+JSON.stringify(native)+';\n'+await readFile('tests/covenant-vaults-fixture.js','utf8');
@@ -34,9 +35,12 @@ async function create(theme,interrupted=false){
   await click('#vault-prepare');await waitFor('!!document.querySelector("#vault-submit")&&!document.querySelector("#vault-submit").disabled');await click('#vault-submit');await waitFor('!!document.querySelector("#vault-password")');
   await click('#vault-eye');assert.equal(await evaluate('document.querySelector("#vault-password").type'),'text');
   await fill('#vault-password','short');await fill('#vault-password-confirm','other');await click('#vault-dialog-continue');assert.match(await evaluate('document.querySelector("#vault-password-error").textContent'),/match/);
-  await fill('#vault-password',native.password);await fill('#vault-password-confirm',native.password);await shot(theme+'-recovery');await click('#vault-dialog-continue');await waitFor('!!document.querySelector("#vault-file-saved")');
-  assert.equal(await evaluate('document.querySelector("#vault-download-continue").disabled'),true);
-  await click('#vault-file-saved');await click('#vault-download-continue');await waitFor('!!document.querySelector("#accept-approval")');await dimensions();await shot(theme+'-approval');
+  await fill('#vault-password',native.password);await fill('#vault-password-confirm',native.password);await shot(theme+'-recovery');await click('#vault-dialog-continue');
+  await waitFor('!!document.querySelector("#vault-download-again") && !!document.querySelector("#vault-submit:not(:disabled)")');
+  await click('#vault-submit');await waitFor('!!document.querySelector("#vault-file")');
+  assert.equal(await evaluate('document.querySelector("#vault-file-import").disabled'),true);
+  await uploadFile();await click('.vault-check input');await click('#vault-file-import');
+  await waitFor('!!document.querySelector("#accept-approval")');await dimensions();await shot(theme+'-approval');
   await evaluate('window.vaultFixtureMode='+JSON.stringify(interrupted?'interrupted':'confirmed'));await click('#accept-approval');
   if(interrupted){await waitFor('!!document.querySelector("[data-vault-resume]")&&!document.querySelector("[data-vault-resume]").disabled');assert.match(await evaluate('document.querySelector(".vault-pending").textContent'),/NOT complete/);await click('[data-vault-resume]');}
   await waitFor('document.querySelector("#vault-content").textContent.includes("Vault transaction confirmed")');assert.equal(await evaluate('window.vaultFixtureSigned'),1);assert.equal(await evaluate('window.vaultDownloads'),1);assert.equal(await evaluate('Boolean(document.querySelector("[data-vault-resume]"))'),false);await shot(theme+'-confirmed');

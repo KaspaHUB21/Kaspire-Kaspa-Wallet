@@ -50,6 +50,7 @@ try{
       if(url==='https://gothdag.kaslab.space/api/covenant-broadcast'){
         const plans=(await chrome.storage.local.get('pendingKcc20Plans')).pendingKcc20Plans,plan=plans?.[sender],tx=plan?.transactions[plan.nextStep];
         if(!tx||JSON.parse(options.body).signedTxJson!==tx.signedTxJson)throw Error('Broadcast before immutable journal');
+        if(f.rejectBroadcast){f.rejectedAttempt=tx.transactionId;return Response.json({error:'fixture node rejected transaction'},{status:500});}
         f.broadcasts.push(tx.transactionId);f.accepted.add(tx.transactionId);return Response.json({txId:tx.transactionId});
       }
       if(p.startsWith('/api/local-node/transactions/')){
@@ -195,6 +196,24 @@ try{
   await evaluate(panelWs,'document.querySelector("#reject-approval").click();true');
   await until(()=>evaluate(dapp,'!!window.payment.error'),'panel rejected');
   assert.equal(await evaluate(ws,'kcc20Fixture.broadcasts.length'),6);
+  // An explicit rejection leaves a durable plan. A hard local abort removes it
+  // after re-open and the next dApp request reaches a new, cancellable review.
+  await evaluate(ws,'kcc20Fixture.count=1;kcc20Fixture.offset=30;kcc20Fixture.rejectBroadcast=true;true');
+  await start(499);
+  await until(()=>evaluate(panelWs,'!!document.querySelector("#accept-approval")'),'failed send review');
+  await evaluate(panelWs,'document.querySelector("#accept-approval").click();true');
+  assert.match(await until(()=>evaluate(dapp,'window.payment.error'),'signed and saved after node rejection',350),/signed and saved/);
+  assert(await evaluate(ws,'kcc20Fixture.rejectedAttempt'));
+  await cdp(wallet,'Page.reload');
+  await until(()=>evaluate(wallet,'!!document.querySelector(".pending-kcc20-card button.outline")'),'hard abort for actual saved bytes');
+  await evaluate(wallet,'document.querySelector(".pending-kcc20-card button.outline").click();document.querySelector("dialog .vault-actions button:nth-child(2)").click();true');
+  await until(()=>evaluate(wallet,'!document.querySelector(".pending-kcc20-card")'),'hard abort cleared journal');
+  await evaluate(ws,'kcc20Fixture.rejectBroadcast=false;true');
+  await start(499);
+  await until(()=>evaluate(panelWs,'!!document.querySelector("#accept-approval")'),'new review after abort');
+  await evaluate(panelWs,'document.querySelector("#reject-approval").click();true');
+  await until(()=>evaluate(dapp,'!!window.payment.error'),'new payment cancelled before sending');
+  assert.equal(await evaluate(ws,'kcc20Fixture.broadcasts.length'),6,'no broadcast on hard abort or rejected review');
   await mkdir('artifacts/kcc20-dapp',{recursive:true});
   const image=await cdp(wallet,'Page.captureScreenshot',{format:'png'});await writeFile('artifacts/kcc20-dapp/completed.png',Buffer.from(image.data,'base64'));
   console.log('Packaged KCC20: blocked background discovery, cancel/late result in popup and real side panel, all four themes at 390px, rejected review, fail-closed recipient lookup, native Borrowed Receive, durable-before-broadcast, three-step plan and final-ID return passed. Synthetic broadcasts only.');

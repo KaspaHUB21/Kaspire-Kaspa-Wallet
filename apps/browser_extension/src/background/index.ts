@@ -9,6 +9,7 @@ import { core } from "./core";
 import { exclusiveRocket, rocketPendingInfo, requireFreshRocketSwap, resumeRocketSwap,
   verifyRocketInputs, type RocketContext, type RocketRecoveryState } from './rocketSwaps';
 import {runKcc20PaymentPlan,type Kcc20PaymentPlan} from '../shared/kcc20Plan';
+import { abortKcc20Journal, kcc20AbortKey } from '../shared/kcc20Abort';
 import { p2shCommand, validateP2shState, emptyP2shState, clearP2shReviews, type P2shContext, type P2shState } from './p2sh';
 import { p2shHdRequired } from '../shared/p2sh';
 import { covenantVaultCommand, clearCovenantVaultReviews, type VaultContext } from './covenantVaults';
@@ -288,17 +289,14 @@ const sidePanelApprovals=new SidePanelApprovals(chrome.runtime.getURL(''),filter
   try{return (await chrome.windows.get(id)).type==='normal';}catch{return false;}
 });
 let inscriptionOperationInFlight = false;
-async function runExclusiveInscription<T>(operation: () => Promise<T>): Promise<T> {
+async function runExclusiveInscription<T>(operation: () => Promise<T>, allowPendingReveal = false): Promise<T> {
   if (inscriptionOperationInFlight)
     throw new Error("Another inscription transfer is already in progress.");
-  const pending = (await chrome.storage.local.get("pendingInscription"))
-    .pendingInscription;
-  if (pending)
-    throw new Error(
-      "Complete or resume the pending asset reveal before starting another transfer.",
-    );
   inscriptionOperationInFlight = true;
   try {
+    if (!allowPendingReveal && (await chrome.storage.local.get("pendingInscription")).pendingInscription) {
+      throw new Error("Complete or resume the pending asset reveal before starting another transfer.");
+    }
     return await operation();
   } finally {
     inscriptionOperationInFlight = false;
@@ -348,8 +346,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }
   }
   if (message?.channel === "wallet") {
-    if ((message.command==='dex'||message.command==='historySource'||String(message.command).startsWith('covenantVault') || String(message.command).startsWith('p2sh')) && !isWalletPage(sender.url, chrome.runtime.getURL(''))) {
-      respond({ error: { code: 4100, message: 'Covenant vault commands are available only inside Kaspire Wallet.' } });
+    if ((message.command==='abortKcc20Transfer'||message.command==='dex'||message.command==='historySource'||String(message.command).startsWith('covenantVault') || String(message.command).startsWith('p2sh')) && !isWalletPage(sender.url, chrome.runtime.getURL(''))) {
+      respond({ error: { code: 4100, message: 'This command is available only inside Kaspire Wallet.' } });
       return false;
     }
     void walletCommand(message)
@@ -402,8 +400,8 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => disconnected.abort());
   port.onMessage.addListener((message) => {
     if (message?.channel !== "wallet") return;
-    if ((message.command==='dex'||message.command==='historySource'||String(message.command).startsWith('covenantVault') || String(message.command).startsWith('p2sh')) && !isWalletPage(port.sender?.url, chrome.runtime.getURL(''))) {
-      port.postMessage({ error: { code: 4100, message: 'Covenant vault commands are available only inside Kaspire Wallet.' } });
+    if ((message.command==='abortKcc20Transfer'||message.command==='dex'||message.command==='historySource'||String(message.command).startsWith('covenantVault') || String(message.command).startsWith('p2sh')) && !isWalletPage(port.sender?.url, chrome.runtime.getURL(''))) {
+      port.postMessage({ error: { code: 4100, message: 'This command is available only inside Kaspire Wallet.' } });
       return;
     }
     const progress = (stage: string) => {
@@ -525,6 +523,8 @@ async function walletCommand(
       pendingInscription: stored.pendingInscription ?? null,
       pendingKcc20Compound: stored.pendingKcc20Compound?.compoundSender === state.selectedAddress ? stored.pendingKcc20Compound : null,
       pendingKcc20Plan: stored.pendingKcc20Plans?.[state.selectedAddress??''] ?? null,
+      kcc20AbortKey: state.network === 'mainnet' && sessionVault && state.selectedAddress
+        ? kcc20AbortKey(state.selectedAddress, stored) : null,
     };
   }
   if (message.command === "pendingApproval") {
@@ -1049,10 +1049,11 @@ async function walletCommand(
       operationSignal?.throwIfAborted();
     };
     const context: VaultContext = { address, binding: `${generation}:${revision}:${entry?.walletId}:${entry?.path}`, guard, signal: operationSignal,
-      sign: async (request, hash) => {
+      sign: async (request, hash, takeOpening) => {
         const wasm = await core(); await guard();
         const wallet = sessionVault!.wallets.find(item => item.id === entry!.walletId)!;
-        return JSON.parse(wasm.signCovenantVault(signingSecret(wallet, entry!), JSON.stringify(request), hash));
+        const secret = signingSecret(wallet, entry!), raw=JSON.stringify(request), opening=takeOpening?.();
+        return JSON.parse(opening ? wasm.signProtectedVault(secret, raw, hash, opening) : wasm.signCovenantVault(secret, raw, hash));
       },
       approve: (title, details, rawJson) => approve({ origin: 'Kaspire Wallet', title, description: 'Verify the covenant transaction rebuilt and simulated by the local Rust security core.', details, rawJson }, operationSignal),
     };
@@ -2187,13 +2188,34 @@ async function walletCommand(
     return signed.transactionId;
   }
   if (message.command === 'resumeKcc20Plan') {
-    const plan=(await chrome.storage.local.get('pendingKcc20Plans')).pendingKcc20Plans?.[state.selectedAddress??''];
-    if(!plan || state.network!=='mainnet')throw Error('No saved KCC20 plan for this wallet.');
-    return runExclusiveInscription(()=>finishKcc20Plan(plan,progress));
+    return runExclusiveInscription(async () => {
+      const plan=(await chrome.storage.local.get('pendingKcc20Plans')).pendingKcc20Plans?.[state.selectedAddress??''];
+      if(!sessionVault || !plan || state.network!=='mainnet')throw Error('No saved KCC20 plan for this unlocked wallet.');
+      return finishKcc20Plan(plan,progress);
+    });
+  }
+  if (message.command === 'abortKcc20Transfer') {
+    const sender = state.selectedAddress, generation = sessionGeneration, revision = nftContextRevision;
+    if (!sessionVault || state.network !== 'mainnet' || !sender) throw Error('Unlock the original Mainnet wallet first.');
+    return runExclusiveInscription(async () => {
+      const keys: ('pendingKcc20Plans' | 'pendingKcc20Compound')[] = ['pendingKcc20Plans', 'pendingKcc20Compound'];
+      const changes = abortKcc20Journal(sender, await chrome.storage.local.get(keys), message.expected);
+      const prepared = (await chrome.storage.session.get('preparedAsset')).preparedAsset as PreparedAssetTransfer | undefined;
+      if (prepared?.sender === sender && ['kcc20', 'kcc20-plan', 'kron'].includes(prepared.type)) {
+        await chrome.storage.session.remove('preparedAsset');
+      }
+      const current = await loadState();
+      if (!sessionVault || generation !== sessionGeneration || revision !== nftContextRevision ||
+          current.network !== 'mainnet' || current.selectedAddress !== sender) throw Error('Account changed. Nothing was aborted.');
+      operationSignal?.throwIfAborted();
+      await chrome.storage.local.set(changes);
+      return { aborted: true };
+    }, true);
   }
   if (message.command === "recoverKcc20Payment") {
+    return runExclusiveInscription(async () => {
     const pending=(await chrome.storage.local.get('pendingKcc20Compound')).pendingKcc20Compound;
-    if(pending?.compoundSender!==state.selectedAddress || state.network!=='mainnet' || !pending?.finalPayment)
+    if(!sessionVault || pending?.compoundSender!==state.selectedAddress || state.network!=='mainnet' || !pending?.finalPayment)
       throw Error('No final KCC20 payment awaits confirmation for this wallet.');
     const payment=pending.finalPayment;
     let accepted=false;
@@ -2210,6 +2232,7 @@ async function walletCommand(
       feeSompi:payment.feeSompi,type:'transfer',standard:payment.operation.standard});
     await chrome.storage.local.remove('pendingKcc20Compound');
     return {...payment,revealTransactionId:payment.transactionId,revealFeeSompi:payment.feeSompi,kind:'kcc20'};
+    }, true);
   }
   if (message.command === "resumeInscription") {
     if (!sessionVault) throw new Error("Unlock Kaspire first.");

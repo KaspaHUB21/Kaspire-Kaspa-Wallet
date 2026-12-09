@@ -696,11 +696,46 @@ function home() {
 
 function mountPendingCompound() {
   const pendingPlan=status?.pendingKcc20Plan;
+  const expected=status?.kcc20AbortKey;
+  if(status?.network!=='mainnet'||status?.locked)return;
+  const host=root.querySelector('.dashboard, .send-screen');
+  if(!host || host.querySelector('.pending-kcc20-card'))return;
+  function addAbort(card: HTMLElement, resume: HTMLButtonElement) {
+    if(!expected)return;
+    const abort=document.createElement('button');
+    abort.type='button';abort.className='outline';abort.textContent='Abort saved KCC20 transfer';
+    resume.after(abort);
+    abort.onclick=()=>{
+      if(!card.isConnected||resume.disabled)return;
+      const dialog=document.createElement('dialog');dialog.className='vault-dialog';
+      dialog.innerHTML='<section class="review-card vault-panel" data-preserve-case><h2>Abort saved KCC20 transfer?</h2><p>This permanently deletes the saved transfer from this browser. It cannot undo any transaction already sent to Kaspa. If the old payment went through, paying again can charge you twice.</p><div class="vault-actions"><button type="button" class="outline" autofocus>Keep transfer</button><button type="button">Abort transfer</button></div><p class="error" role="alert"></p></section>';
+      const [keep,discard]=Array.from(dialog.querySelectorAll<HTMLButtonElement>('button'));
+      const close=()=>{observer.disconnect();dialog.close();dialog.remove();};
+      const observer=new MutationObserver(()=>{if(!card.isConnected)close();});
+      observer.observe(root,{childList:true,subtree:true});
+      keep!.onclick=close;
+      dialog.oncancel=(event)=>{event.preventDefault();if(!discard!.disabled)close();};
+      discard!.onclick=async()=>{
+        discard!.disabled=keep!.disabled=resume.disabled=abort.disabled=true;
+        try {
+          await command('abortKcc20Transfer',{expected});
+          close();
+          if(!card.isConnected)return;
+          view='home';
+          await render();
+        } catch(e) {
+          if(dialog.isConnected)dialog.querySelector('.error')!.textContent=(e as Error).message;
+          discard!.disabled=keep!.disabled=resume.disabled=abort.disabled=false;
+        }
+      };
+      document.body.append(dialog);dialog.showModal();
+    };
+  }
   if(pendingPlan) {
-    const host=root.querySelector('.dashboard, .send-screen');if(!host)return;
-    const card=document.createElement('section');card.className='warning-box';
+    const card=document.createElement('section');card.className='warning-box pending-kcc20-card';
     card.innerHTML='<h2>Approved KCC20 payment plan saved</h2><p>'+esc(`${pendingPlan.nextStep}/${pendingPlan.transactions.length} transactions confirmed. Continue sends only the exact already-approved transactions, without another signature. The recipient is paid by the final transaction.`)+'</p><button>Continue KCC20 transfer</button><p class="error"></p>';
     host.prepend(card);
+    addAbort(card,card.querySelector('button')!);
     card.querySelector('button')!.onclick=async()=>{
       const button=card.querySelector('button')!;button.disabled=true;
       try{const result=await persistentCommand('resumeKcc20Plan');kaspaTransactionReceipt(result,{kind:'kcc20',recipient:result.operation.recipient,amount:result.operation.displayAmount,symbol:result.operation.ticker});}
@@ -709,11 +744,11 @@ function mountPendingCompound() {
     return;
   }
   if(!status?.pendingKcc20Compound)return;
-  const host=root.querySelector('.dashboard, .send-screen');if(!host)return;
-  const card=document.createElement('section');card.className='warning-box';
+  const card=document.createElement('section');card.className='warning-box pending-kcc20-card';
   card.innerHTML='<h2>KCC20 transfer not completed</h2><p>Self-compound confirmation is pending. The recipient has NOT been paid. Continue with a fresh fee review; this does not automatically authorize a payment.</p><button>Continue KCC20 transfer</button><p class="error"></p>';
   if(status.pendingKcc20Compound.finalPayment)card.querySelector('p')!.textContent='Final payment confirmation is pending. Continue to check the existing transaction; no duplicate payment will be created.';
   host.prepend(card);
+  addAbort(card,card.querySelector('button')!);
   card.querySelector('button')!.onclick=async()=>{
     const button=card.querySelector('button')!;button.disabled=true;
     try {
@@ -2141,7 +2176,7 @@ function assetTransferReview(prepared: any) {
           const host=document.querySelector('.transaction-detail')!;host.classList.add('send-screen');
           mountPendingCompound();
           document.querySelector('#review-error')!.textContent=(error as Error).message;
-          button.textContent='Plan saved — use Continue KCC20 transfer';button.disabled=true;
+          button.textContent='Plan saved — continue or abort';button.disabled=true;
           return;
         }
         if (status.pendingInscription) {

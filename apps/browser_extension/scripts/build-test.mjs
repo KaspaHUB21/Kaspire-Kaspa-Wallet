@@ -21,6 +21,7 @@ await build({entryPoints:["src/shared/kcc20Metadata.ts"],outfile:"tests/generate
 await build({entryPoints:["src/shared/operationDeadline.ts"],outfile:"tests/generated/operationDeadline.mjs",bundle:true,format:"esm",platform:"node",target:"node20"});
 await build({entryPoints:["src/shared/kcc20Compound.ts"],outfile:"tests/generated/kcc20Compound.mjs",bundle:true,format:"esm",platform:"node",target:"node20"});
 await build({entryPoints:["src/shared/kcc20Plan.ts"],outfile:"tests/generated/kcc20Plan.mjs",bundle:true,format:"esm",platform:"node",target:"node20"});
+await build({entryPoints:["src/shared/kcc20Abort.ts"],outfile:"tests/generated/kcc20Abort.mjs",bundle:true,format:"esm",platform:"node",target:"node20"});
 await build({entryPoints:["src/background/standardKcc20.ts"],outfile:"tests/generated/standardKcc20.mjs",bundle:true,format:"esm",platform:"node",target:"node20"});
 await build({entryPoints:["src/background/secretInputs.ts"],outfile:"tests/generated/secretInputs.mjs",bundle:true,format:"esm",platform:"node",target:"node20"});
 await build({entryPoints:["src/shared/nexusListings.ts"],outfile:"tests/generated/nexusListings.mjs",bundle:true,format:"esm",platform:"node",target:"node20"});
@@ -39,6 +40,8 @@ execFileSync("cargo",["build","--locked","--release","--lib","-p","kaspa_secure_
 execFileSync("/root/.cargo/bin/wasm-bindgen",[resolve(cargoTargetDir,"wasm32-unknown-unknown/release/kaspa_secure_core.wasm"),"--target","web","--out-dir","tests/generated/wasm","--no-typescript"],{stdio:"inherit"});
 await rename("tests/generated/wasm/kaspa_secure_core.js","tests/generated/wasm/kaspa_secure_core.mjs");
 await build({entryPoints:["src/background/vault.ts"],outfile:"tests/generated/vault.mjs",bundle:true,format:"esm",platform:"node",target:"node20",alias:{"kaspire-wasm":resolve("tests/generated/wasm/kaspa_secure_core.mjs")}});
-await build({entryPoints:["src/background/covenantVaults.ts"],outfile:"tests/generated/covenantVaults.mjs",bundle:true,format:"esm",platform:"node",target:"node20",alias:{"kaspire-wasm":resolve("tests/generated/wasm/kaspa_secure_core.mjs")}});
+await build({entryPoints:["src/background/covenantVaults.ts"],outfile:"tests/generated/covenantVaults.mjs",bundle:true,format:"esm",platform:"node",target:"node20",plugins:[{name:"shared-test-wasm-instance",setup(builder){
+  builder.onResolve({filter:/^kaspire-wasm$/},()=>({path:"./wasm/kaspa_secure_core.mjs",external:true}));
+}}]});
 await build({entryPoints:["src/background/p2sh.ts"],outfile:"tests/generated/p2sh.mjs",bundle:true,format:"esm",platform:"node",target:"node20",alias:{"kaspire-wasm":resolve("tests/generated/wasm/kaspa_secure_core.mjs")}});
 await build({entryPoints:["src/background/nftMarket.ts"],outfile:"tests/generated/nftMarket.mjs",bundle:true,format:"esm",platform:"node",target:"node20",alias:{"kaspire-wasm":resolve("tests/generated/wasm/kaspa_secure_core.mjs")}});

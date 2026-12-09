@@ -196,8 +196,93 @@ pub fn open_vault_recovery_js(
     let owned = Zeroizing::new(password.to_vec());
     password.fill(0);
     let text =
-        crate::vault_recovery::open(&owned, raw).map_err(|e| JsError::new(&e.to_string()))?;
-    vault_json(serde_json::from_str(&text).map_err(|_| CoreError::Serialization))
+        Zeroizing::new(crate::vault_recovery::open(&owned, raw).map_err(|e| JsError::new(&e.to_string()))?);
+    vault_json(crate::vault_recovery::split_capsule(&text).map(|(record, _)| record))
+}
+
+#[wasm_bindgen]
+pub struct VaultOpeningDraft {
+    key: Zeroizing<[u8; 32]>,
+}
+
+#[wasm_bindgen]
+impl VaultOpeningDraft {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> std::result::Result<VaultOpeningDraft, JsError> {
+        let mut key = Zeroizing::new([0_u8; 32]);
+        getrandom::getrandom(&mut *key).map_err(|_| JsError::new("Secure vault randomness is unavailable"))?;
+        Ok(Self { key })
+    }
+
+    pub fn commitment(&self) -> String {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(&*self.key))
+    }
+
+    pub fn seal(&self, password: &mut [u8], raw: &str) -> std::result::Result<String, JsError> {
+        use zeroize::Zeroize;
+        let owned = Zeroizing::new(password.to_vec());
+        password.fill(0);
+        let mut capsule = serde_json::json!({
+            "record": vault_input(raw)?,
+            "openingSecret": hex::encode(&*self.key),
+        });
+        let text = Zeroizing::new(capsule.to_string());
+        if let Some(serde_json::Value::String(secret)) = capsule.get_mut("openingSecret") {
+            secret.zeroize();
+        }
+        crate::vault_recovery::seal(&owned, &text).map_err(|e| JsError::new(&e.to_string()))
+    }
+}
+
+#[wasm_bindgen]
+pub struct VaultOpeningGrant {
+    key: Zeroizing<Vec<u8>>,
+    review_hash: String,
+}
+
+// The key and its review binding stay in WASM. The worker can hold a short-
+// lived handle, but cannot read the decrypted opening key.
+#[wasm_bindgen(js_name = unlockVaultOpening)]
+pub fn unlock_vault_opening(
+    password: &mut [u8],
+    envelope: &str,
+    raw: &str,
+    hash: &str,
+) -> std::result::Result<VaultOpeningGrant, JsError> {
+    let owned = Zeroizing::new(password.to_vec());
+    password.fill(0);
+    let request: crate::covenant_vault::Request = serde_json::from_value(vault_input(raw)?)
+        .map_err(|_| JsError::new("Invalid vault transaction"))?;
+    let review = crate::covenant_vault::prepare(&request).map_err(|e| JsError::new(&e.to_string()))?;
+    if request.action != "release" || request.terms.opening_hash.is_none() || review["reviewHash"].as_str() != Some(hash) {
+        return Err(JsError::new("Invalid protected vault review"));
+    }
+    let text = Zeroizing::new(crate::vault_recovery::open(&owned, envelope).map_err(|e| JsError::new(&e.to_string()))?);
+    let (record, key) = crate::vault_recovery::split_capsule(&text).map_err(|e| JsError::new(&e.to_string()))?;
+    for field in ["protocol", "vaultAddress", "scriptPublicKey", "redeemScript", "templateHash", "covenantId", "amountSompi"] {
+        if record[field] != review["record"][field] {
+            return Err(JsError::new("Recovery file does not match this vault"));
+        }
+    }
+    let key = key.ok_or_else(|| JsError::new("The encrypted opening file is required"))?;
+    Ok(VaultOpeningGrant { key, review_hash: hash.to_owned() })
+}
+
+#[wasm_bindgen(js_name = signProtectedVault)]
+pub fn sign_protected_vault(
+    secret: Vec<u8>,
+    raw: &str,
+    hash: &str,
+    opening: VaultOpeningGrant,
+) -> std::result::Result<String, JsError> {
+    let owned = crate::secret_input::SecretInput::new(secret).map_err(JsError::new)?;
+    let request: crate::covenant_vault::Request = serde_json::from_value(vault_input(raw)?)
+        .map_err(|_| JsError::new("Invalid vault transaction"))?;
+    if opening.review_hash != hash || request.action != "release" || request.terms.opening_hash.is_none() {
+        return Err(JsError::new("Vault opening authorization does not match"));
+    }
+    vault_json(crate::covenant_vault::sign_with_opening(owned.text(), &request, hash, &opening.key))
 }
 
 #[wasm_bindgen(js_name = deriveDotkDeed)]

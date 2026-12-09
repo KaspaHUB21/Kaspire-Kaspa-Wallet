@@ -1,25 +1,51 @@
-import { core } from './core';
+import { core, type VaultOpeningDraft, type VaultOpeningGrant } from './core';
 import { broadcastKcc20 } from './api';
 import { formatRawTokenAmount } from '../shared/tokenAmount';
 
 export const VAULT_PROTOCOL = 'kaspire-covenant-vault-v1';
+const VAULT_PROTOCOL_V2 = 'kaspire-covenant-vault-v2';
+const fileFormat = 'kaspire-vault-recovery-pq-v1';
+const fileLimit = 512 * 1024;
+const draftLifetime = 600000;
 const node = 'https://kaspire.kaslab.space/api/local-node';
 const storageKey = 'covenantVaultsV1';
 type Row = Record<string, any>;
-export type VaultItem = { record: Row; pending?: Row };
+export type VaultItem = { record: Row; pending?: Row; openingFile?: string };
 export type VaultContext = {
   address: string; binding: string; signal?: AbortSignal;
   guard(): Promise<void>;
-  sign(request: Row, hash: string): Promise<Row>;
+  sign(request: Row, hash: string, takeOpening?: () => VaultOpeningGrant | undefined): Promise<Row>;
   approve(title: string, details: string[], request: Row): Promise<boolean>;
 };
-type Prepared = { request: Row; review: Row; previous?: Row; binding: string; expires: number; recoverySaved: boolean };
+type Prepared = { request: Row; review: Row; previous?: VaultItem; binding: string; expires: number; recoverySaved: boolean;
+  key?: VaultOpeningDraft; file?: string; timer: ReturnType<typeof setTimeout> };
 const prepared = new Map<string, Prepared>();
 const inFlight = new Set<string>();
 let writes: Promise<unknown> = Promise.resolve();
-export function clearCovenantVaultReviews() { prepared.clear(); }
+function dropDraft(id: string) {
+  const saved = prepared.get(id);
+  if (!saved) return;
+  prepared.delete(id); clearTimeout(saved.timer); saved.key?.free();
+}
+export function clearCovenantVaultReviews() { for (const id of prepared.keys()) dropDraft(id); }
 const clone = <T>(value: T): T => structuredClone(value);
+// chrome.storage can return object keys in a different order than an in-memory
+// checkpoint. Compare the full value without treating serialization order as a write.
+const journalValue = (item: VaultItem) => JSON.stringify(item, (_key, value: unknown) =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    : value);
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+const protectedVault = (record: Row) => record.terms.kind === 'timeLock' && !!record.terms.openingHash;
+const draftKey = (address: string) => 'vaultCreationDraft:' + address;
+const sameVault = (a: Row, b: Row) => ['protocol','covenantId','vaultAddress','redeemScript','scriptPublicKey','templateHash','index','amountSompi']
+  .every(key => String(a[key]) === String(b[key]));
+function publicItems(items: VaultItem[]) {
+  return items.map(({ record, pending, openingFile }) => ({
+    record, hasOpeningFile: Boolean(openingFile),
+    ...(pending ? { pending: { action: pending.action, submitted: pending.submitted === true, transactionId: pending.transactionId } } : {}),
+  }));
+}
 const number = (value: unknown) => {
   if (typeof value === 'number' && !Number.isSafeInteger(value)) throw Error('The node returned an imprecise vault amount. Nothing was signed.');
   if (!/^\d+$/.test(String(value))) throw Error('Invalid vault amount or DAA score.');
@@ -75,7 +101,7 @@ async function put(item: VaultItem, onlyIfAbsent = false, expected?: VaultItem) 
     const rows = (await chrome.storage.local.get(storageKey))[storageKey] ?? [];
     if (!Array.isArray(rows)) throw Error('Vault catalogue is damaged. Existing data was preserved.');
     const index = rows.findIndex((e: VaultItem) => e.record.covenantId === validated.record.covenantId);
-    if (expected && (index < 0 || JSON.stringify(rows[index]) !== JSON.stringify(expected))) throw Error('The saved vault state changed in another window. Refresh before continuing.');
+    if (expected && (index < 0 || journalValue(rows[index]) !== journalValue(expected))) throw Error('The saved vault state changed in another window. Refresh before continuing.');
     if (index < 0) rows.push(validated);
     else if (!onlyIfAbsent) rows[index] = validated;
     await chrome.storage.local.set({ [storageKey]: rows });
@@ -135,8 +161,10 @@ export async function refreshVault(item: VaultItem, signal?: AbortSignal): Promi
       else return item;
     } else return item;
   } else if (!live && record.status !== 'opened' && await confirmedOpening(record, signal)) record.status = 'opened';
+  else if (!live && record.status === 'locked') record.status = 'pending';
   else return item;
-  const updated = { record }; await put(updated, false, item); return updated;
+  const updated = { record, ...(item.openingFile ? { openingFile: item.openingFile } : {}) };
+  await put(updated, false, item); return updated;
 }
 export async function verifyVaultInputs(request: Row, signal?: AbortSignal) {
   const daa = await vaultDaa(signal);
@@ -161,30 +189,44 @@ function preparedFor(context: VaultContext, id: unknown) {
 export async function prepareVault(context: VaultContext, message: Row) {
   await context.guard();
   const currentDaa = await vaultDaa(context.signal);
-  let previous: Row | undefined, terms: Row, amount: string, cell: Row | null = null;
+  let previous: VaultItem | undefined, terms: Row, amount: string, cell: Row | null = null, key: VaultOpeningDraft | undefined;
   if (message.action === 'create') {
     // Prevent a second deposit when a previous submission is not yet reconciled.
     if ((await vaultSaved(context.address)).some(item => item.pending)) throw Error('Resume or refresh the saved vault transaction before creating another vault.');
     const deadline = number(message.deadline);
     if (deadline <= BigInt(currentDaa) || deadline >= 500000000000n) throw Error('Choose an unlock DAA score in the future.');
+    if (!['timeLock', 'deadManSwitch'].includes(message.kind)) throw Error('Invalid vault type.');
     terms = { kind: message.kind, owner: context.address, beneficiary: message.kind === 'deadManSwitch' ? String(message.beneficiary).trim() : '', name: String(message.name).trim(), limitDaa: Number(message.kind === 'timeLock' ? deadline : deadline - BigInt(currentDaa)), instance: Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('') };
     amount = parseVaultKas(String(message.amount).trim());
   } else {
     const item = await itemFor(context.address, message.covenantId);
     if (item.pending) throw Error('A signed vault transaction is already saved. Resume or refresh it first.');
-    previous = item.record; terms = previous.terms; amount = String(previous.amountSompi);
-    cell = await vaultCell(previous, context.signal);
+    previous = item; terms = item.record.terms; amount = String(item.record.amountSompi);
+    cell = await vaultCell(item.record, context.signal);
     if (!cell) throw Error('No confirmed spendable vault output was found. It may still be pending. Refresh before trying again.');
   }
   const funding = ['create', 'heartbeat'].includes(message.action) ? await vaultGet(`/addresses/${encodeURIComponent(context.address)}/utxos`, false, context.signal) : [];
-  const request = { action: message.action, sender: context.address, terms, amountSompi: amount, currentDaa, feeRate: 100, fundingUtxosJson: JSON.stringify(funding), cell };
-  const review = JSON.parse((await core()).prepareCovenantVault(JSON.stringify(request)));
-  await context.guard();
-  for (const [id, item] of prepared) if (item.expires <= Date.now()) prepared.delete(id);
-  if (prepared.size >= 32) throw Error('Too many pending vault reviews. Close the other view first.');
-  const id = crypto.randomUUID();
-  prepared.set(id, { request, review, previous, binding: context.binding, expires: Date.now() + 600000, recoverySaved: false });
-  return { id, review };
+  try {
+    const wasm = await core();
+    if (message.action === 'create' && terms.kind === 'timeLock') {
+      key = new wasm.VaultOpeningDraft();
+      terms.openingHash = key.commitment();
+    }
+    const request = { action: message.action, sender: context.address, terms, amountSompi: amount, currentDaa, feeRate: 100, fundingUtxosJson: JSON.stringify(funding), cell };
+    const review = JSON.parse(wasm.prepareCovenantVault(JSON.stringify(request)));
+    if (key && (!protectedVault(review.record) || review.record.protocol !== VAULT_PROTOCOL_V2)) throw Error('Protected vault creation could not be verified.');
+    await context.guard();
+    if (message.action === 'create') {
+      await chrome.storage.session.remove(draftKey(context.address));
+      for (const [id, saved] of prepared) if (saved.request.action === 'create' && saved.binding === context.binding) dropDraft(id);
+    }
+    if (prepared.size >= 32) throw Error('Too many pending vault reviews. Close the other view first.');
+    const id = crypto.randomUUID();
+    prepared.set(id, { request, review, previous, binding: context.binding, expires: Date.now() + draftLifetime,
+      recoverySaved: false, key, timer: setTimeout(() => dropDraft(id), draftLifetime) });
+    key = undefined;
+    return { id, review, hasBackup: false };
+  } finally { key?.free(); }
 }
 export function vaultReviewDetails(review: Row) {
   const terms = review.terms;
@@ -220,24 +262,42 @@ async function resume(context: VaultContext, cid: unknown) {
   try { item = await refreshVault(item, context.signal); } catch { /* Retain exact signed bytes until our node confirms. */ }
   return { transactionId: expected, confirmed: !item.pending };
 }
-export async function submitVault(context: VaultContext, id: unknown, recoverySaved: unknown) {
+export async function submitVault(context: VaultContext, id: unknown, recoverySaved: unknown, password: unknown) {
   return exclusive(context.address, async () => {
     await context.guard();
     const saved = preparedFor(context, id);
-    if (saved.request.action === 'create' && (!saved.recoverySaved || recoverySaved !== true)) throw Error('Save the encrypted recovery file and confirm it before funding the vault.');
+    const { request, review } = saved;
+    if (request.action === 'create' && (!saved.file || !saved.recoverySaved || recoverySaved !== true)) throw Error('Verify the exact external recovery file before funding the vault.');
+    if (request.action === 'create' && request.terms.kind === 'timeLock' && !protectedVault(review.record)) throw Error('New Time-Locked Vaults require Vaults 2.0 protection.');
     if ((await vaultSaved(context.address)).some(item => item.pending)) throw Error('Resume or refresh the saved vault transaction first.');
-    if (!await context.approve(saved.request.action === 'create' ? 'Create covenant vault' : saved.request.action === 'heartbeat' ? 'Owner Pulse' : 'Open Vault', vaultReviewDetails(saved.review), saved.request)) throw Error('Vault transaction rejected. Nothing was signed.');
-    await context.guard();
-    await verifyVaultInputs(saved.request, context.signal);
-    await context.guard();
-    const signed = await context.sign(saved.request, saved.review.reviewHash);
-    if (signed.transactionId !== saved.review.transactionId) throw Error('Signed vault transaction differs from the reviewed transaction.');
+    let opening: VaultOpeningGrant | undefined;
+    let signed: Row;
+    try {
+      if (request.action === 'release' && protectedVault(review.record)) {
+        const file = saved.previous?.openingFile;
+        if (!file) throw Error('Import the original encrypted opening file first. The wallet seed alone cannot open this vault.');
+        const wasm = await core(); await context.guard();
+        opening = withPassword(password, bytes => wasm.unlockVaultOpening(bytes, file, JSON.stringify(request), review.reviewHash));
+      }
+      if (!await context.approve(request.action === 'create' ? 'Create covenant vault' : request.action === 'heartbeat' ? 'Owner Pulse' : 'Open Vault', vaultReviewDetails(review), request)) throw Error('Vault transaction rejected. Nothing was signed.');
+      await context.guard();
+      await verifyVaultInputs(request, context.signal);
+      await context.guard(); preparedFor(context, id);
+      signed = await context.sign(request, review.reviewHash, () => {
+        preparedFor(context, id);
+        const grant = opening; opening = undefined; return grant;
+      });
+    } finally { opening?.free(); }
+    if (signed.transactionId !== review.transactionId) throw Error('Signed vault transaction differs from the reviewed transaction.');
     const record = clone(signed.record);
-    record.genesisTransactionId = saved.previous?.genesisTransactionId ?? saved.previous?.transactionId ?? signed.transactionId;
-    if (saved.request.cell) record.lastConfirmedCell = saved.request.cell;
-    if (['release', 'claim'].includes(saved.request.action)) record.transactionId = saved.previous!.transactionId;
-    await put({ record, pending: { transactionId: signed.transactionId, wrpcJson: signed.wrpcJson, submitJson: signed.submitJson, action: saved.request.action } }, false, saved.previous ? { record: saved.previous } : undefined);
-    prepared.delete(String(id));
+    record.genesisTransactionId = saved.previous?.record.genesisTransactionId ?? saved.previous?.record.transactionId ?? signed.transactionId;
+    if (request.cell) record.lastConfirmedCell = request.cell;
+    if (['release', 'claim'].includes(request.action)) record.transactionId = saved.previous!.record.transactionId;
+    const openingFile = protectedVault(record) ? saved.previous?.openingFile ?? saved.file : undefined;
+    await put({ record, ...(openingFile ? { openingFile } : {}),
+      pending: { transactionId: signed.transactionId, wrpcJson: signed.wrpcJson, submitJson: signed.submitJson, action: request.action } }, false, saved.previous);
+    if (request.action === 'create') await chrome.storage.session.remove(draftKey(context.address));
+    dropDraft(String(id));
     return resume(context, record.covenantId);
   });
 }
@@ -255,11 +315,11 @@ async function discover(context: VaultContext) {
         const hex = row.payload;
         if (typeof hex !== 'string' || hex.length > 32768 || !/^(?:[0-9a-f]{2})+$/.test(hex)) continue;
         const payload = parseVaultJson(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(hex.match(/../g)!, b => parseInt(b, 16))));
-        if (payload.p !== VAULT_PROTOCOL || payload.action !== 'create' || (payload.terms?.owner !== context.address && payload.terms?.beneficiary !== context.address)) continue;
+        if (![VAULT_PROTOCOL, VAULT_PROTOCOL_V2].includes(payload.p) || payload.action !== 'create' || (payload.terms?.owner !== context.address && payload.terms?.beneficiary !== context.address)) continue;
         const output = row.outputs?.find((o: Row) => o.index === 0);
         if (!output || known.has(output.covenant_id)) continue;
         const descriptor = JSON.parse((await core()).describeCovenantVault(JSON.stringify(payload.terms)));
-        if (descriptor.scriptPublicKey !== output.script_public_key || descriptor.vaultAddress !== payload.vaultAddress || number(output.amount) !== number(payload.amountSompi)) continue;
+        if (descriptor.protocol !== payload.p || descriptor.scriptPublicKey !== output.script_public_key || descriptor.vaultAddress !== payload.vaultAddress || number(output.amount) !== number(payload.amountSompi)) continue;
         record = await validate({ ...descriptor, covenantId: output.covenant_id, transactionId: row.transaction_id, genesisTransactionId: row.transaction_id, index: 0, amountSompi: String(output.amount), status: 'pending' });
       } catch { continue; /* Unrelated or non-canonical genesis payload. */ }
       await context.guard();
@@ -270,12 +330,40 @@ async function discover(context: VaultContext) {
   throw Error('Scanned the first 10,000 transactions. Import a recovery file for older vaults. Existing records were preserved.');
 }
 export async function covenantVaultCommand(context: VaultContext, message: Row): Promise<any> {
+  try {
   await context.guard();
   switch (message.command) {
-    case 'covenantVaultSaved': return vaultSaved(context.address);
+    case 'covenantVaultSaved': return publicItems(await vaultSaved(context.address));
     case 'covenantVaultDaa': return vaultDaa(context.signal);
-    case 'covenantVaultPrepare': return prepareVault(context, message);
-    case 'covenantVaultSubmit': return submitVault(context, message.id, message.recoverySaved);
+    case 'covenantVaultPrepare': return exclusive(context.address, () => prepareVault(context, message));
+    case 'covenantVaultSubmit': return await submitVault(context, message.id, message.recoverySaved, message.password);
+    case 'covenantVaultDraft': return exclusive(context.address, async () => {
+      if ((await vaultSaved(context.address)).some(item => item.pending)) return null;
+      const key = draftKey(context.address), cached = (await chrome.storage.session.get(key))[key];
+      if (!cached) return null;
+      if (!Number.isSafeInteger(cached.expires) || cached.expires <= Date.now() ||
+          cached.expires > Date.now() + draftLifetime || cached.request?.action !== 'create' ||
+          cached.request?.sender !== context.address || cached.request?.terms?.owner !== context.address ||
+          typeof cached.id !== 'string' || typeof cached.file !== 'string' || cached.file.length > fileLimit) return null;
+      const wasm = await core(), review = JSON.parse(wasm.prepareCovenantVault(JSON.stringify(cached.request)));
+      if (review.reviewHash !== cached.reviewHash || (review.terms.kind === 'timeLock' && !protectedVault(review.record))) return null;
+      await context.guard();
+      const existing = prepared.get(cached.id);
+      if (existing?.binding === context.binding) return { id: cached.id, review, hasBackup: true };
+      dropDraft(cached.id);
+      prepared.set(cached.id, {
+        request: cached.request, review, binding: context.binding, expires: cached.expires, recoverySaved: false,
+        file: cached.file, timer: setTimeout(() => dropDraft(cached.id), cached.expires - Date.now()),
+      });
+      return { id: cached.id, review, hasBackup: true };
+    });
+    case 'covenantVaultDiscardDraft': return exclusive(context.address, async () => {
+      const saved = preparedFor(context, message.id);
+      if (saved.request.action !== 'create') throw Error('Not a vault creation draft.');
+      await chrome.storage.session.remove(draftKey(context.address));
+      dropDraft(String(message.id));
+      return true;
+    });
     case 'covenantVaultResume': return exclusive(context.address, () => resume(context, message.covenantId));
     case 'covenantVaultRefresh': return exclusive(context.address, async () => {
       const items = await vaultSaved(context.address); const failures: string[] = [];
@@ -284,34 +372,66 @@ export async function covenantVaultCommand(context: VaultContext, message: Row):
         if (message.pendingOnly && !items[i]!.pending && items[i]!.record.status !== 'pending') continue;
         try { items[i] = await refreshVault(items[i]!, context.signal); } catch (e) { failures.push((e as Error).message); }
       }
-      return { items, error: failures[0] ?? '' };
+      return { items: publicItems(items), error: failures[0] ?? '' };
     });
     case 'covenantVaultDiscover': return exclusive(context.address, () => discover(context));
-    case 'covenantVaultExport': {
+    case 'covenantVaultExport': return await exclusive(context.address, async () => {
       const saved = message.id ? preparedFor(context, message.id) : null;
-      const record = saved ? saved.review.record : (await itemFor(context.address, message.covenantId)).record;
-      const password = passwordBytes(message.password);
-      try {
-        const wasm = await core(); await context.guard();
-        const envelope = wasm.sealVaultRecovery(password, JSON.stringify(record));
-        if (saved) saved.recoverySaved = true;
-        return { envelope, covenantId: record.covenantId };
-      } finally { password.fill(0); if (Array.isArray(message.password)) message.password.fill(0); }
-    }
-    case 'covenantVaultImport': {
-      const password = passwordBytes(message.password);
-      try {
-        if (typeof message.envelope !== 'string' || message.envelope.length > 512 * 1024) throw Error('Recovery file is too large or invalid.');
-        const wasm = await core(); await context.guard();
-        const record = JSON.parse(wasm.openVaultRecovery(password, message.envelope));
-        if (record.terms.owner !== context.address && record.terms.beneficiary !== context.address) throw Error('Select the owner or beneficiary wallet before importing this vault.');
-        await put({ record }, true); return record;
-      } finally { password.fill(0); if (Array.isArray(message.password)) message.password.fill(0); }
-    }
+      if (saved && saved.request.action !== 'create') throw Error('Only a creation draft can export a new opening file.');
+      const item = !saved ? await itemFor(context.address, message.covenantId) : null;
+      const record = saved ? saved.review.record : item!.record;
+      let envelope = saved?.file ?? item?.openingFile;
+      if (!envelope) {
+        if (protectedVault(record)) {
+          if (!saved?.key) throw Error('Import the original encrypted opening file first. The wallet seed alone cannot open this vault.');
+          envelope = withPassword(message.password, bytes => saved.key!.seal(bytes, JSON.stringify(record)));
+        } else envelope = JSON.stringify(record); // Legacy and DMS: public recovery metadata only.
+      }
+      if (saved) {
+        await context.guard(); preparedFor(context, message.id);
+        await chrome.storage.session.set({
+          [draftKey(context.address)]: { id: message.id, request: saved.request,
+            reviewHash: saved.review.reviewHash, expires: saved.expires, file: envelope },
+        });
+        saved.file = envelope; saved.key?.free(); saved.key = undefined;
+      }
+      return { envelope, covenantId: record.covenantId, encrypted: protectedVault(record) };
+    });
+    case 'covenantVaultVerifyBackup': return exclusive(context.address, async () => {
+      const saved = preparedFor(context, message.id);
+      if (!saved.file || saved.file !== message.envelope || saved.request.action !== 'create') {
+        throw Error('Choose the exact recovery file exported for this vault. Nothing was signed.');
+      }
+      saved.recoverySaved = true;
+      return true;
+    });
+    case 'covenantVaultImport': return await exclusive(context.address, async () => {
+      if (typeof message.envelope !== 'string' || message.envelope.length > fileLimit) throw Error('Recovery file is too large or invalid.');
+      const encrypted = JSON.parse(message.envelope)?.format === fileFormat;
+      const wasm = await core(); await context.guard();
+      const record = encrypted
+        ? withPassword(message.password, bytes => JSON.parse(wasm.openVaultRecovery(bytes, message.envelope)))
+        : await validate(parseVaultJson(message.envelope));
+      if (protectedVault(record) && !encrypted) throw Error('This Vaults 2.0 record requires its original encrypted opening file.');
+      if (record.terms.owner !== context.address && record.terms.beneficiary !== context.address) throw Error('Select the owner or beneficiary wallet before importing this vault.');
+      const existing = (await vaultSaved(context.address)).find(i => i.record.covenantId === record.covenantId);
+      if (existing && !sameVault(existing.record, record)) throw Error('The recovery file does not match the saved covenant.');
+      await context.guard();
+      if (existing) {
+        if (protectedVault(record)) await put({ ...existing, openingFile: message.envelope }, false, existing);
+      } else {
+        await put({ record: { ...record, status: 'pending' },
+          ...(protectedVault(record) ? { openingFile: message.envelope } : {}) }, true);
+      }
+      return record;
+    });
     default: throw Error('Unknown covenant vault command.');
   }
+  } finally { if (Array.isArray(message.password)) message.password.fill(0); }
 }
-function passwordBytes(value: unknown) {
+function withPassword<T>(value: unknown, fn: (bytes: Uint8Array) => T): T {
   if (!Array.isArray(value) || value.length < 12 || value.length > 1024 || value.some(v => !Number.isInteger(v) || v < 0 || v > 255)) throw Error('Use a strong recovery password of at least 12 characters (at most 1024 UTF-8 bytes).');
-  return new Uint8Array(value);
+  const bytes = Uint8Array.from(value);
+  value.fill(0);
+  try { return fn(bytes); } finally { bytes.fill(0); }
 }

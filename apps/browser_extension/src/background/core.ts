@@ -1,6 +1,10 @@
 import * as wasmModule from "kaspire-wasm";
 import { secureCore } from './secretInputs';
 
+export type VaultOpeningGrant = { free(): void };
+export type VaultOpeningDraft = {
+  free(): void; commitment(): string; seal(password: Uint8Array, record: string): string;
+};
 type CoreModule = {
   secretBoundaryVersion(): number;
   default(input: { module_or_path: RequestInfo | URL | Response | BufferSource | WebAssembly.Module }): Promise<unknown>;
@@ -51,6 +55,9 @@ type CoreModule = {
   describeCovenantVault(terms: string): string;
   prepareCovenantVault(request: string): string;
   signCovenantVault(secret: string, request: string, reviewHash: string): string;
+  VaultOpeningDraft: new () => VaultOpeningDraft;
+  unlockVaultOpening(password: Uint8Array, envelope: string, request: string, reviewHash: string): VaultOpeningGrant;
+  signProtectedVault(secret: string, request: string, reviewHash: string, opening: VaultOpeningGrant): string;
   validateVaultRecord(record: string): string;
   sealVaultRecovery(password: Uint8Array, record: string): string;
   openVaultRecovery(password: Uint8Array, envelope: string): string;

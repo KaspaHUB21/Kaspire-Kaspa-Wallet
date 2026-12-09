@@ -9,8 +9,8 @@ export const iosRelease = {
 } as const;
 
 export const extensionRelease = {
-  version: "0.5.34",
-  downloadUrl: "https://kaspire.kaslab.space/downloads/kaspire-extension-0.5.34.zip",
+  version: "0.5.35",
+  downloadUrl: "https://kaspire.kaslab.space/downloads/kaspire-extension-0.5.35.zip",
   storeReviewPending: true,
-  sha256: "e083a5c7c0d0ebb022f3df1a4b011bd8bed42a6609a7adfbe5320c4f74060413",
+  sha256: "0528bf40f745a8783f10dbee308971a5b2ee5b6024c7f32c0d29d79854610c13",
 } as const;

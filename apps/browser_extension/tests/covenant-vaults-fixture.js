@@ -14,12 +14,16 @@ chrome.runtime.sendMessage=async message=>{
   switch(message.command){
     case 'covenantVaultSaved':return {result:structuredClone(vaultItems)};
     case 'covenantVaultDaa':return {result:2000};
+    case 'covenantVaultDraft':return {result:null};
     case 'covenantVaultRefresh':return {result:{items:structuredClone(vaultItems),error:''}};
     case 'covenantVaultPrepare':{
-      const found=vaultNative.cases.find(c=>c.request.action===message.action&&(message.kind??c.request.terms.kind)===c.request.terms.kind);
+      const candidates=vaultNative.cases.filter(c=>c.request.action===message.action&&(message.kind??c.request.terms.kind)===c.request.terms.kind);
+      const found=candidates.find(c=>c.request.terms.openingHash)??candidates[0];
       vaultPrepared={id:'vault-review',review:structuredClone(found.review)};return {result:vaultPrepared};
     }
     case 'covenantVaultExport':return {result:{envelope:vaultNative.sealed,covenantId:vaultPrepared?.review.covenantId??vaultItems[0].record.covenantId}};
+    case 'covenantVaultVerifyBackup':return message.envelope===vaultNative.sealed
+      ? {result:true} : {error:{message:'Choose the exact recovery file exported for this vault.'}};
     case 'covenantVaultSubmit':{
       vaultPendingApproval={id:'vault-approval',origin:'Kaspire Wallet',title:'Create covenant vault',description:'Rebuilt by Rust security core',details:['Amount: 1 KAS','Network fee: 0.004 KAS'],rawJson:{profile:'kaspire-covenant-vault-v1'}};
       return new Promise(resolve=>{vaultResolve=resolve;});
