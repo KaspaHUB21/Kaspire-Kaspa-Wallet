@@ -12,8 +12,12 @@ class NetworkSettings {
   static const _key = 'kaspa_rest_endpoint_v1';
   static const _networkKey = 'kaspa_network_v1';
   static String _mainnetRestUrl = publicKaspaRestUrl;
-  static final ValueNotifier<KaspaNetwork> network =
-      ValueNotifier(KaspaNetwork.mainnet);
+  static Future<void> _networkWrites = Future.value();
+  static KaspaNetwork _persistedNetwork = KaspaNetwork.mainnet;
+  static int _selectionRevision = 0;
+  static final ValueNotifier<KaspaNetwork> network = ValueNotifier(
+    KaspaNetwork.mainnet,
+  );
 
   static bool get isTestnet => network.value == KaspaNetwork.tn10;
   static bool get isEvm =>
@@ -24,25 +28,30 @@ class NetworkSettings {
   static String get publicKaspaFallbackRestUrl =>
       isTestnet ? tn10RestUrl : mainnetFallbackRestUrl;
   static String get label => switch (network.value) {
-        KaspaNetwork.mainnet => 'LAYER 1',
-        KaspaNetwork.tn10 => 'TN10',
-        KaspaNetwork.kasplex => 'KASPLEX',
-        KaspaNetwork.igra => 'IGRA',
-      };
+    KaspaNetwork.mainnet => 'LAYER 1',
+    KaspaNetwork.tn10 => 'TN10',
+    KaspaNetwork.kasplex => 'KASPLEX',
+    KaspaNetwork.igra => 'IGRA',
+  };
   static String get displayName => switch (network.value) {
-        KaspaNetwork.mainnet => 'Kaspa Layer 1',
-        KaspaNetwork.tn10 => 'Kaspa Testnet 10',
-        KaspaNetwork.kasplex => 'Kasplex zkEVM Mainnet',
-        KaspaNetwork.igra => 'Igra Network',
-      };
+    KaspaNetwork.mainnet => 'Kaspa Layer 1',
+    KaspaNetwork.tn10 => 'Kaspa Testnet 10',
+    KaspaNetwork.kasplex => 'Kasplex zkEVM Mainnet',
+    KaspaNetwork.igra => 'Igra Network',
+  };
   static String get addressPrefix => isTestnet ? 'kaspatest' : 'kaspa';
 
   static Future<void> initialize() async {
+    final revision = _selectionRevision;
+    await _networkWrites;
     final preferences = await SharedPreferences.getInstance();
-    network.value = KaspaNetwork.values.firstWhere(
-      (value) => value.name == preferences.getString(_networkKey),
-      orElse: () => KaspaNetwork.mainnet,
-    );
+    if (revision == _selectionRevision) {
+      _persistedNetwork = KaspaNetwork.values.firstWhere(
+        (value) => value.name == preferences.getString(_networkKey),
+        orElse: () => KaspaNetwork.mainnet,
+      );
+      network.value = _persistedNetwork;
+    }
     final stored = preferences.getString(_key);
     if (stored == mainnetFallbackRestUrl) {
       await preferences.remove(_key);
@@ -78,11 +87,29 @@ class NetworkSettings {
     await (await SharedPreferences.getInstance()).remove(_key);
   }
 
-  static Future<void> setNetwork(KaspaNetwork value) async {
-    if (network.value == value) return;
+  static Future<void> setNetwork(KaspaNetwork value) {
+    if (network.value == value) return _networkWrites;
+    final revision = ++_selectionRevision;
+    // Queue the preference before notifying listeners. A later selection
+    // always persists after this one, even if it happens during a rebuild.
+    final write = _networkWrites
+        .then((_) async {
+          final preferences = await SharedPreferences.getInstance();
+          if (!await preferences.setString(_networkKey, value.name)) {
+            throw StateError('Could not save your network selection.');
+          }
+          _persistedNetwork = value;
+        })
+        .catchError((Object error, StackTrace stack) {
+          if (_selectionRevision == revision) network.value = _persistedNetwork;
+          Error.throwWithStackTrace(error, stack);
+        });
+    _networkWrites = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
     network.value = value;
-    await (await SharedPreferences.getInstance())
-        .setString(_networkKey, value.name);
+    return write;
   }
 
   static String addressForNetwork(String storedAddress) {

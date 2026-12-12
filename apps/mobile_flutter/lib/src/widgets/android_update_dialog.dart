@@ -204,7 +204,7 @@ class _AndroidUpdateDialogState extends State<AndroidUpdateDialog> {
                 Text(
                   stage == 'downloading'
                       ? progress == null
-                            ? 'Downloading from GitHub…'
+                            ? 'Downloading update…'
                             : 'Downloading… ${(progress! * 100).round()}%'
                       : 'Verifying update…',
                 ),

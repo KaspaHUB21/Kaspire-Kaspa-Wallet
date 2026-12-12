@@ -16,12 +16,12 @@ import 'address_book_screen.dart';
 import '../services/update_service.dart';
 import '../services/app_settings.dart';
 import '../services/network_settings.dart';
-import '../services/dapp_session_service.dart';
 import '../services/evm_api.dart';
 import '../theme.dart';
 import '../platform.dart';
 import '../widgets/windows_update_dialog.dart';
 import '../widgets/android_update_dialog.dart';
+import '../widgets/mainnet_only_info.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({
@@ -141,6 +141,10 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _openDappSessions() {
+    if (isAndroidNative && NetworkSettings.isTestnet) {
+      showMainnetOnlyInfo(context, 'Pair dApp');
+      return;
+    }
     _navigator.push(
       MaterialPageRoute<void>(builder: (_) => const DappSessionsScreen()),
     );
@@ -188,16 +192,20 @@ class _HomeShellState extends State<HomeShell> {
             .toList(),
       ),
     );
-    if (selected == null || selected == NetworkSettings.network.value) return;
-    if (selected != KaspaNetwork.mainnet) {
-      await DappSessionService.instance.disconnectAll();
-    }
-    await NetworkSettings.setNetwork(selected);
-    if (mounted) {
-      setState(() {
-        _index = 0;
-        _walletRevision++;
-      });
+    if (!mounted || selected == null || selected == NetworkSettings.network.value) return;
+    // Do not wait on a remote WalletConnect relay to switch the local UI.
+    setState(() {
+      _index = 0;
+      _walletRevision++;
+    });
+    try {
+      await NetworkSettings.setNetwork(selected);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not save the selected network. Please try again.'),
+        ));
+      }
     }
   }
 

@@ -25,7 +25,6 @@ import '../services/app_settings.dart';
 import '../services/preferences_service.dart';
 import '../services/signer_service.dart';
 import '../services/network_settings.dart';
-import '../services/dapp_session_service.dart';
 import '../models/asset_send_intent.dart';
 import '../theme.dart';
 import 'nft_collection_screen.dart';
@@ -42,6 +41,7 @@ import '../widgets/kaspire_brand.dart';
 import '../widgets/nexus_bell.dart';
 import 'dapp_browser_selection_screen.dart';
 import 'kron_dex_screen.dart';
+import '../widgets/mainnet_only_info.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({
@@ -135,6 +135,10 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _openAgora() async {
+    if (isAndroidNative && NetworkSettings.isTestnet) {
+      await showMainnetOnlyInfo(context, 'K-Agora');
+      return;
+    }
     if (NetworkSettings.network.value == KaspaNetwork.mainnet) {
       await _openFeature<void>(KAgoraScreen(address: widget.address));
     } else if (NetworkSettings.network.value == KaspaNetwork.tn10) {
@@ -144,6 +148,24 @@ class _WalletScreenState extends State<WalletScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('K-Agora DEX testing is available on TN10.')));
     }
+  }
+
+  void _openVaults() {
+    if (isAndroidNative && NetworkSettings.isTestnet) {
+      showMainnetOnlyInfo(context, 'Vaults');
+      return;
+    }
+    _openFeature<void>(CovenantVaultScreen(address: widget.address));
+  }
+
+  void _openBrowser() {
+    if (isAndroidNative && NetworkSettings.isTestnet) {
+      showMainnetOnlyInfo(context, 'dApp Browser');
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => const DappBrowserSelectionScreen(),
+    ));
   }
 
   void _reloadLocalActivity() {
@@ -386,11 +408,16 @@ class _WalletScreenState extends State<WalletScreen> {
         ],
       ),
     );
-    if (selected == null || selected == NetworkSettings.network.value) return;
-    if (selected != KaspaNetwork.mainnet) {
-      await DappSessionService.instance.disconnectAll();
+    if (!mounted || selected == null || selected == NetworkSettings.network.value) return;
+    try {
+      await NetworkSettings.setNetwork(selected);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not save the selected network. Please try again.'),
+        ));
+      }
     }
-    await NetworkSettings.setNetwork(selected);
   }
 
   Future<void> _compoundUtxos() async {
@@ -568,18 +595,15 @@ class _WalletScreenState extends State<WalletScreen> {
                 WalletDashboardActions(
                   onSend: widget.onSend,
                   onReceive: widget.onReceive,
-                  onVaults: () => _openFeature<void>(
-                      CovenantVaultScreen(address: widget.address)),
+                  onVaults: _openVaults,
                   onSwap: () async {
                     await _openFeature<void>(DexSelectionScreen(
                         address:
                             NetworkSettings.addressForNetwork(widget.address)));
                     if (mounted) _refresh();
                   },
-                  onBrowser: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                          builder: (_) => const DappBrowserSelectionScreen())),
-                  onPairDapp: NetworkSettings.isTestnet
+                  onBrowser: _openBrowser,
+                  onPairDapp: !isAndroidNative && NetworkSettings.isTestnet
                       ? () => ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                               content: Text(

@@ -4,11 +4,31 @@ import {readFile} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {createNexusPriceReader} from './kaspacom-nexus-prices.mjs';
+import {createEscrowPilot,escrowInvite} from './kaspacom-escrow-pilot.mjs';
 import {family,wallet,page,orderId,browseBody,issueToken,readToken,writeBody,purchaseOutcome,rankedKrc20,rankedKrc721,historyFilters,sellerTransportMetadata} from './kaspacom-market-protocol.mjs';
 const upstream='https://api.kaspa.com',keyFile=process.env.KASPACOM_KEY_FILE??'/srv/kaspire/private/kaspacom/api-key';
 const binary=process.env.KASPACOM_NATIVE_BINARY??'/srv/kaspire/source/target/release/kaspacom_market_descriptor';
 const secret=randomBytes(32),challenges=new Map(),rates=new Map();let cookie='',cookieUntil=0,login;
 const publications=new Map();
+const pilotConfig=process.env.KASPACOM_ESCROW_PILOT_FILE?JSON.parse(await readFile(process.env.KASPACOM_ESCROW_PILOT_FILE,'utf8')):null;
+const escrowBuyers=pilotConfig?.buyers;
+const publicEscrow=pilotConfig?.mode==='public';
+if(pilotConfig&&(!/^[a-f0-9]{64}$/.test(pilotConfig.secret??'')||
+  (publicEscrow?escrowBuyers!==undefined||pilotConfig.invite!==undefined:
+   escrowBuyers===undefined?!escrowInvite(pilotConfig.invite,pilotConfig.invite):
+    !Array.isArray(escrowBuyers)||escrowBuyers.length===0||escrowBuyers.some(a=>wallet(a)!==a))))throw Error('Invalid escrow configuration');
+function authorizeEscrowBuyer(address){
+  if(escrowBuyers&&!escrowBuyers.includes(address)){
+    const error=Error('Escrow checkout is not enabled for this wallet.');
+    error.status=403;throw error;
+  }
+}
+const pilot=pilotConfig?createEscrowPilot({api,publicEscrow,secret:Buffer.from(pilotConfig.secret,'hex'),getJson:async(url,missing)=>{
+  const r=await fetch(url,{signal:AbortSignal.timeout(10000),redirect:'error'});
+  if(missing&&r.status===404)return null;
+  if(!r.ok)throw Error('Escrow verification source unavailable. No new payment is authorized.');
+  const raw=await r.text();if(raw.length>1024*1024)throw Error('Escrow verification response too large');return JSON.parse(raw);
+}}):null;
 const displayCache=new Map();
 const nexusPrice = createNexusPriceReader((path,body)=>api(path,body));
 async function display(key,load){const hit=displayCache.get(key);if(hit&&hit.until>Date.now())return hit.value;const value=await load();if(displayCache.size>=128)displayCache.delete(displayCache.keys().next().value);displayCache.set(key,{until:Date.now()+60000,value});return value;}
@@ -89,12 +109,25 @@ async function api(path,body,address,retry=true){const r=await fetch(upstream+pa
 function native(args){return new Promise((resolve,reject)=>{const p=spawn(binary,[],{stdio:['pipe','pipe','pipe']});let out='',err='';const timer=setTimeout(()=>p.kill(),15000);p.on('error',reject);p.stdout.on('data',d=>out+=d);p.stderr.on('data',d=>err+=d);p.on('close',code=>{clearTimeout(timer);if(code)return reject(Error('Wallet authentication failed'));try{resolve(JSON.parse(out));}catch{reject(Error('Invalid authentication response'));}});p.stdin.on('error',reject);p.stdin.end(JSON.stringify(args));});}
 async function body(req){let data='';for await(const c of req){data+=c;if(data.length>550*1024){const e=Error('Request too large');e.status=413;throw e;}}return JSON.parse(data||'{}');}
 function session(req){const a=readToken(req.headers.authorization?.replace(/^Bearer /,''),secret);if(!a){const e=Error('Unlock and authenticate this wallet first');e.status=401;throw e;}return a;}
+let escrowAuthentications=0;
+async function authenticateWallet(args){
+  if(!publicEscrow)return native(args);
+  if(escrowAuthentications>=12){
+    const error=Error('Wallet authentication is busy. Please retry.');
+    error.status=429;throw error;
+  }
+  escrowAuthentications++;
+  try {return await native(args);} finally {escrowAuthentications--;}
+}
 const server=http.createServer(async(req,res)=>{res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');const send=(status,data)=>{res.writeHead(status);res.end(JSON.stringify(data));};try{
   const now=Date.now(),ip=req.headers['x-real-ip']??req.socket.remoteAddress;const r=rates.get(ip)??{at:now,count:0};if(now-r.at>60000){r.at=now;r.count=0;}if(++r.count>120){send(429,{error:'Too many requests. Wait a minute.'});return;}rates.set(ip,r);if(rates.size>4096)for(const [key,v]of rates)if(now-v.at>60000)rates.delete(key);
   const url=new URL(req.url,'http://localhost'),parts=url.pathname.split('/').filter(Boolean);let value;
+  if(pilot&&!publicEscrow&&!escrowBuyers&&!escrowInvite(req.headers['x-kaspire-escrow-invite'],pilotConfig.invite)){send(403,{error:'Escrow checkout is not enabled for this wallet.'});return;}
+  if(pilot&&!['health','challenge','authenticate','escrow'].includes(parts[0])){send(404,{error:'Unknown escrow route'});return;}
   if(req.method==='GET'&&url.pathname==='/health'){value={ok:true,network:'mainnet',marketplace:'KaspaCom'};}
-  else if(req.method==='POST'&&url.pathname==='/challenge'){const b=await body(req),a=wallet(b.address);if(challenges.size>4096)for(const [id,c]of challenges)if(c.expires<now)challenges.delete(id);if(challenges.size>=4096)throw Error('Authentication busy, retry later');const nonce=randomBytes(32).toString('base64url'),message=`Kaspire KaspaCom Marketplace\nDomain: kaspire.kaslab.space\nWallet: ${a}\nNonce: ${nonce}\nExpires at: ${new Date(now+180000).toISOString()}\nAuthenticate this wallet for KaspaCom orders only. No funds are spent.`;challenges.set(nonce,{a,message,expires:now+180000});value={nonce,message};}
-  else if(req.method==='POST'&&url.pathname==='/authenticate'){const b=await body(req),c=challenges.get(b.nonce);challenges.delete(b.nonce);if(!c||c.expires<now||c.a!==b.address)throw Error('Login challenge expired; retry');await native({action:'authenticate',address:c.a,message:c.message,signature:b.signature});value={token:issueToken(c.a,secret),expiresAt:now+3600000};}
+  else if(req.method==='POST'&&url.pathname==='/challenge'){const b=await body(req),a=wallet(b.address);authorizeEscrowBuyer(a);if(challenges.size>4096)for(const [id,c]of challenges)if(c.expires<now)challenges.delete(id);if(challenges.size>=4096)throw Error('Authentication busy, retry later');const nonce=randomBytes(32).toString('base64url'),message=`Kaspire KaspaCom Marketplace\nDomain: kaspire.kaslab.space\nWallet: ${a}\nNonce: ${nonce}\nExpires at: ${new Date(now+180000).toISOString()}\nAuthenticate this wallet for KaspaCom orders only. No funds are spent.`;challenges.set(nonce,{a,message,expires:now+180000});value={nonce,message};}
+  else if(req.method==='POST'&&url.pathname==='/authenticate'){const b=await body(req),c=challenges.get(b.nonce);challenges.delete(b.nonce);if(!c||c.expires<now||c.a!==b.address)throw Error('Login challenge expired; retry');authorizeEscrowBuyer(c.a);await authenticateWallet({action:'authenticate',address:c.a,message:c.message,signature:b.signature});value={token:issueToken(c.a,secret),expiresAt:now+3600000};}
+  else if(pilot&&req.method==='POST'&&parts.length===2&&parts[0]==='escrow'&&['reserve','check','release','settle','status'].includes(parts[1])){const a=session(req);authorizeEscrowBuyer(a);value=await pilot(parts[1],await body(req),a);}
   else if(req.method==='GET'&&url.pathname==='/catalog'){const kind=url.searchParams.get('kind');family(kind);value=kind==='krc20'?await rankedCatalog(page(url.searchParams.get('offset'))):kind==='krc721'?await nftCatalog(page(url.searchParams.get('offset'))):await api('/api/kns/trade-stats?timeFrame=1d');}
   else if(req.method==='GET'&&url.pathname==='/krc20/summary'){const t=ticker(url.searchParams);value=await display('token:'+t,async()=>{const [logos,floor]=await Promise.all([api('/api/tokens-logos?ticker='+t),api('/p2p-v2/floor-price/'+t)]);return {ticker:t,imageUrl:logos.find(l=>l.ticker===t)?.logo??null,floorPrice:floor.floorPrice};});}
   else if(req.method==='GET'&&url.pathname==='/krc721/traits'){value=await traitOptions(ticker(url.searchParams));}

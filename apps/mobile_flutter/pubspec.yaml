@@ -1,7 +1,7 @@
 name: kasvault_wallet
 description: Android-first Kaspa wallet with a native Rust signing boundary.
 publish_to: none
-version: 0.11.150+298
+version: 0.11.158+306
 
 environment:
   sdk: ">=3.5.0 <4.0.0"

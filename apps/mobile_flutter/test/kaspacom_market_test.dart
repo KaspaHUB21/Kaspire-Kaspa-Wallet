@@ -201,7 +201,7 @@ void main() {
       'confirmed delistings are hidden from browse and source pagination stays correct',
       () async {
     final service = KaspaComMarketService(wallet, client: MockClient((r) async {
-      final offset = int.parse(r.url.queryParameters['offset']!);
+      final offset = (jsonDecode(r.body)['pagination']['offset'] as num).toInt();
       return http.Response(
           jsonEncode({
             'orders': List.generate(
@@ -706,10 +706,11 @@ void main() {
   test('NFT filters and rank sort reach the global marketplace query',
       () async {
     final service = KaspaComMarketService(wallet, client: MockClient((r) async {
-      expect(r.url.queryParameters['sort'], 'rankLow');
-      expect(jsonDecode(r.url.queryParameters['traits']!),
-          {'Background': 'bloodDAG'});
-      expect(r.url.queryParameters['offset'], '10');
+      final payload = kcMap(jsonDecode(r.body));
+      expect(payload['sort'], {'field': 'rarityRank', 'direction': 'asc'});
+      expect(payload['traits'], {'Background': 'bloodDAG'});
+      expect(kcMap(payload['pagination'])['offset'], 10);
+      expect(payload['onlyDecentralize'], false);
       return http.Response('{"orders":[],"totalCount":0}', 200);
     }));
     await service.browse('krc721', 'KASZOMBIES', 'rankLow', 10,
@@ -950,11 +951,17 @@ void main() {
   test('public marketplace reads have no partner credential or wallet bearer',
       () async {
     final service = KaspaComMarketService(wallet, client: MockClient((r) async {
-      expect(r.url.host, 'kaspire.kaslab.space');
-      expect(r.url.path, '/kaspacom-market-test-v1/krc721/browse');
-      expect(r.url.queryParameters,
-          {'search': 'KASZOMBIES', 'sort': 'high', 'offset': '10'});
+      expect(r.method, 'POST');
+      expect(r.url.host, 'api.kaspa.com');
+      expect(r.url.path, '/krc721-orders-v2/sell-orders');
+      expect(r.url.queryParameters, {'ticker': 'KASZOMBIES'});
+      final payload = kcMap(jsonDecode(r.body));
+      expect(payload['sort'], {'field': 'totalPrice', 'direction': 'desc'});
+      expect(kcMap(payload['pagination'])['offset'], 10);
+      expect(payload['onlyDecentralize'], false);
       expect(r.headers.containsKey('authorization'), false);
+      expect(r.headers.containsKey('x-api-key'), false);
+      expect(r.headers.containsKey('cookie'), false);
       return http.Response(jsonEncode({'orders': [], 'totalCount': 0}), 200);
     }));
     expect(

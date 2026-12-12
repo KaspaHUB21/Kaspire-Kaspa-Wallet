@@ -1,0 +1,26 @@
+[Unit]
+Description=Kaspire public KaspaCom escrow checkout
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+Environment=KASPACOM_PORT=8296
+LoadCredential=api-key:/srv/kaspire/private/kaspacom/api-key
+LoadCredential=escrow.json:/srv/kaspire/kaspacom-escrow-public/escrow.json
+ExecStart=/bin/sh /srv/kaspire/kaspacom-escrow-public/start-relay.sh
+Restart=on-failure
+RestartSec=3s
+MemoryMax=192M
+TasksMax=48
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
