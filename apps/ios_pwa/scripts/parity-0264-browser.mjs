@@ -14,6 +14,9 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin='http://localhost:'+server.address().port;
 const address='kaspa:qqre4wt08dp0rvmxwqgwdkz4zu4m36g9uvmfledd27mx939uxe2yjpmmd37zq';
 let browser,writes=0;
+const legacy={orderId:'legacy-fixture',ticker:'NFT',tokenId:'1',sellerWalletAddress:'kaspa:'+'p'.repeat(61),
+ totalPrice:'2',requiredKaspa:'2.1',status:'LISTED_FOR_SALE',isDecentralized:false};
+const pskt={...legacy,orderId:'pskt-fixture',tokenId:'2',isDecentralized:true};
 try{
  browser=await engine.launch({executablePath:engine===webkit?process.env.PWA_WEBKIT:process.env.PWA_CHROMIUM,
   args:engine===webkit?[]:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
@@ -32,6 +35,10 @@ try{
   if(req.method()==='OPTIONS')return json({});
   if(p.includes('broadcast')||req.method()==='POST'&&p==='/market-test-v1/offers'){writes++;return json({},403);}
   if(p==='/market-test-v1/offers')return json({offers:[],nextOffset:null});
+  if(p==='/krc721-orders-v2/sell-orders'){
+   assert.equal(req.method(),'POST');assert.equal(req.postDataJSON().onlyDecentralize,false);
+   return json({orders:[legacy,pskt],totalCount:2});
+  }
   if(u.hostname==='api.dotk.name')return json({address,names:['sample'],registryCovenantId:'ee2128c03dfac7f6d74734bb3c879bd999434c47a55945b8a6daae2a1e4a21de'});
   if(p.endsWith('/balance'))return json({balance:1000000000});
   if(p.endsWith('/utxos')||p.includes('full-transactions'))return json([]);
@@ -62,12 +69,14 @@ try{
    ...['market.dotk.operation','market.dotk.publish','wallet.prepareDotkMarket','wallet.signDotkMarket'].map(m=>rpc(m,{})),
    rpc('market.dotk.saved',{}),
    rpc('provider.request',{method:'kaspa_actCovenantWyrm',account:suffix,chain:'kaspa:mainnet',origin:'https://unrelated.example',params:[]}),
+   rpc('kaspacom.browse',{kind:'krc721',search:'NFT'}),
   ]);
  },address);
  assert(results.slice(0,4).every(r=>/At Supertypo’s request/.test(r.error)));
  assert.deepEqual(results[4].result,[]);
  assert.match(results[5].error,/GothDAG/);
+ assert.deepEqual(results[6].result?.orders?.map(row=>row.isDecentralized),[false,true]);
  assert.equal(writes,0);
  await context.close();
- console.log((engine===webkit?'WebKit':'Chromium')+': packaged PWA shows dot.k freeze, reads names, blocks write RPCs and rejects non-GothDAG Wyrm requests without any broadcast.');
+ console.log((engine===webkit?'WebKit':'Chromium')+': packaged PWA shows dot.k freeze, reads names, lists both escrow and PSKT NFTs, blocks write RPCs and rejects non-GothDAG Wyrm requests without any broadcast.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

@@ -12,6 +12,7 @@ const integer=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:
  typeof v==='string'&&/^\d{1,16}$/.test(v)&&Number.isSafeInteger(Number(v))?Number(v):null;
 const script=(v:any):string=>typeof v==='string'&&/^(?:[0-9a-f]{2})+$/i.test(v)?v.toLowerCase():
  v&&typeof v==='object'?script(v.scriptPublicKey??v.script_public_key):'';
+const covenantScript=(v:unknown)=>script(v).replace(/^0000/,'');
 async function own(path:string){
  const result=await fetch(node+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)});
  if(!result.ok)throw Error('The local Kaspa node could not verify the Wyrm transaction.');
@@ -26,15 +27,15 @@ const defaultIO={
 };
 type IO=typeof defaultIO;
 export async function verifyWyrmCell(cell:Row,read:IO['own']){
- const {transactionId:id,covenantId,outputAddress:address}=cell,index=integer(cell.index),value=integer(cell.valueSompi),spk=script(cell.scriptPublicKey);
+ const {transactionId:id,covenantId,outputAddress:address}=cell,index=integer(cell.index),value=integer(cell.valueSompi),spk=covenantScript(cell.scriptPublicKey);
  if(!txid.test(id??'')||!txid.test(covenantId??'')||!addr.test(address??'')||index===null||!value||!spk)throw Error('Invalid Covenant Wyrm cell descriptor.');
  const accepted=await read('/transactions/'+id),out=Array.isArray(accepted?.outputs)?accepted.outputs.find((row:Row)=>integer(row.index)===index):undefined;
  if(accepted?.transaction_id!==id||accepted?.is_accepted!==true||out?.covenant_id!==covenantId||
-    integer(out?.amount)!==value||script(out?.script_public_key)!==spk||out?.script_public_key_address!==address)
+    integer(out?.amount)!==value||covenantScript(out?.script_public_key)!==spk||out?.script_public_key_address!==address)
   throw Error('Covenant Wyrm data conflicts with the local Kaspa node.');
  const entries=await read('/addresses/'+encodeURIComponent(address)+'/utxos');
  if(!Array.isArray(entries)||!entries.some(row=>row.outpoint?.transactionId===id&&integer(row.outpoint?.index)===index&&
-    integer(row.utxoEntry?.amount)===value&&row.utxoEntry?.isCoinbase!==true&&script(row.utxoEntry?.scriptPublicKey)===spk))
+    integer(row.utxoEntry?.amount)===value&&row.utxoEntry?.isCoinbase!==true&&covenantScript(row.utxoEntry?.scriptPublicKey)===spk))
   throw Error('The Covenant Wyrm cell is no longer spendable on the local node.');
 }
 export async function wyrmCommitProof(address:string,id:string,read:IO['own']){

@@ -57,7 +57,7 @@ test('escrow validates terms, journals before an ambiguous broadcast and never p
 
 test('Wyrm retries reuse the original commit, recheck its exact output and reject the wrong origin',async()=>{
  let ready=false,broadcasts=0,transitions=0,commitReads=0,changed=false;
- const cell={transactionId:cellTx,covenantId:covenant,index:0,valueSompi:100000000,scriptPublicKey:'aabb',outputAddress:escrow,state:{}};
+ const cell={transactionId:cellTx,covenantId:covenant,index:0,valueSompi:100000000,scriptPublicKey:'0000aabb',outputAddress:escrow,state:{}};
  const io={
   own:async(path:string)=>{
    if(path.endsWith(cellTx))return {transaction_id:cellTx,is_accepted:true,outputs:[{index:0,covenant_id:covenant,amount:100000000,script_public_key:'aabb',script_public_key_address:escrow}]};
