@@ -7,6 +7,7 @@ import {checkMarketPayment} from '../services/market-confirmation';
 import {publicationAttention} from '../services/dotk-listing';
 import {dotkBareDisplayName,dotkDisplayName} from '../domain/dotk-orders';
 import {formatAmount,parseAmount} from '../domain/amount';
+import {dotkWritesPaused,dotkFreezeTitle,dotkFreezeNotice} from '../domain/dotk-freeze';
 type Row=Record<string,any>;
 const call=(action:string,args:Row={})=>wallet.call('market.dotk.'+action,args,600000);
 const terminal=(state:string)=>['sold','cancelled'].includes(state);
@@ -27,6 +28,7 @@ export default function DotkMarket(){
   void directory.then(async offers=>{
    if(current!==generation.current)return;setPublished(new Set(offers.map((row:Row)=>row.listingTxId)));
    const own=offers.filter((row:Row)=>row.terms?.seller===account.address);if(!own.length)return;
+   if(tab==='history'&&own.length){setRows(old=>[...old,...own.filter(row=>!old.some(saved=>saved.listingTxId===row.listingTxId))]);setDataTab(tab);setRevision(current);}
    let local:Row[];try{local=await call('saved');}catch{return;}
    for(const offer of own.filter((row:Row)=>!local.some(saved=>saved.listingTxId===row.listingTxId))){
     if(current!==generation.current)return;
@@ -35,7 +37,7 @@ export default function DotkMarket(){
   },e=>{if(current===generation.current)setError(e);});
   try{
    const result=await (tab==='browse'?directory:call(tab==='assets'?'owned':'saved'));
-   if(current!==generation.current)return;statusCache.current={};reads.current.clear();setStates({});setRows(result);setDataTab(tab);setRevision(current);
+   if(current!==generation.current)return;statusCache.current={};reads.current.clear();setStates({});setRows(old=>tab==='history'?[...result,...old.filter(row=>row.terms?.seller===account.address&&!result.some((saved:Row)=>saved.listingTxId===row.listingTxId))]:result);setDataTab(tab);setRevision(current);
   }catch(e){if(current===generation.current)setError(e);}finally{if(current===generation.current)setLoading(false);}
  }
  useEffect(()=>{setRows([]);setLimit(12);void load();return()=>{generation.current++;};},[tab,scope]);
@@ -69,14 +71,14 @@ export default function DotkMarket(){
  }
  async function checkReceipt(){if(!receipt)throw Error('No saved marketplace payment.');const id=receipt.transactionId,result=await checkMarketPayment(receipt);setReceipt(old=>old?.transactionId===id?result:old);return result;}
  function closeReceipt(){if(receipt?.action==='list'&&!receipt.published&&tab!=='history')setTab('history');else void load();setReceipt(undefined);}
- return <><h2>dot.k Market</h2><Tabs values={[{id:'browse',label:'Browse'},{id:'assets',label:'My assets'},{id:'history',label:'My listings'}]} value={tab} onChange={value=>{if(!busy&&!publishing)setTab(value);}}/>
+ return <><h2>dot.k Market</h2>{dotkWritesPaused&&<Card><strong>{dotkFreezeTitle}</strong><p>{dotkFreezeNotice}</p></Card>}<Tabs values={[{id:'browse',label:'Browse'},{id:'assets',label:'My assets'},{id:'history',label:'My listings'}]} value={tab} onChange={value=>{if(!busy&&!publishing)setTab(value);}}/>
  <Form onSubmit={load}><Field label="Search .k name" value={query} onChange={e=>{setQuery(e.target.value);setLimit(12);}}/><label className="field"><span>Sort offers</span><select value={sort} onChange={e=>{setSort(e.target.value);setLimit(12);}}><option value="recent">Most recent listings</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></label><Button className="secondary" disabled={busy||!!publishing}>Search</Button></Form>
  <Card><details><summary>Name length</summary>{['1–3 characters','4–6 characters','7–9 characters','10 or more characters'].map((label,i)=><label className="check" key={label}><input type="checkbox" checked={lengths.includes(i)} onChange={e=>{setLimit(12);setLengths(old=>e.target.checked?[...old,i]:old.filter(n=>n!==i));}}/>{label}</label>)}</details></Card>
- {tab==='history'&&<><Button className="secondary full-action" disabled={busy||!!publishing} onClick={()=>setRestoring(true)}>Restore listing recovery code</Button><Card><p>Cancel a listing first to change its price. Once cancellation is confirmed, refresh My assets and list again. Recovery entries stay on this device even after a sale or cancellation.</p></Card></>}
+ {tab==='history'&&<><Button className="secondary full-action" disabled={busy||!!publishing} onClick={()=>setRestoring(true)}>Restore listing recovery code</Button>{!dotkWritesPaused&&<Card><p>Cancel a listing first to change its price. Once cancellation is confirmed, refresh My assets and list again. Recovery entries stay on this device even after a sale or cancellation.</p></Card>}</>}
  <ErrorBox error={error}/>{(busy||loading)&&<p role="status">Loading marketplace…</p>}
  {shown.map((offer,i)=>{const id=offer.listingTxId,status=states[id]?.state??'checking',mine=offer.terms?.seller===account.address,done=terminal(status);return <Card key={id??i}><h3>{dotkDisplayName(offer.terms?.name??offer.name)}</h3><Details value={tab==='assets'?{Status:'Owned'}:{Price:formatAmount(offer.terms.priceSompi,8)+' KAS',Status:stateLabel(status)}}/>
  {states[id]?.transactionId&&<p className="mono break">Transaction: {states[id].transactionId}</p>}
- {tab==='assets'?<Button className="secondary" disabled={busy} onClick={()=>setListing(offer)}>List asset</Button>:mine?<>
+ {dotkWritesPaused?mine&&!done&&<Button className="secondary" onClick={()=>setRecovery(offer)}>Recovery code</Button>:tab==='assets'?<Button className="secondary" disabled={busy} onClick={()=>setListing(offer)}>List asset</Button>:mine?<>
  {!done&&<div className="actions"><Button className="secondary" disabled={busy} onClick={()=>setRecovery(offer)}>Recovery code</Button><Button className="secondary" disabled={busy||!!publishing||published?.has(id)===true} onClick={()=>void publish(offer)}>{published?.has(id)?'Published':publishing===id?'Publishing…':'Publish'}</Button><Button className="secondary" disabled={busy||!!publishing||status!=='active'} onClick={()=>void run(()=>transact(offer,'cancel'))}>Cancel listing</Button></div>}
  {!done&&published?.has(id)===false&&<p className="muted">Offer not published: tap Publish under My listings to make it visible in Browse. Do not create another listing.</p>}
  </>:<Button className="secondary" disabled={busy||status!=='active'} onClick={()=>void run(async()=>{const fresh=await call('status',{offer});setStates(old=>({...old,[id]:fresh}));if(fresh.state!=='active')throw Error(fresh.state==='unavailable'?'Listing verification is temporarily unavailable. No purchase was started.':'This listing is '+fresh.state+'. No purchase was started.');setDetail({...offer,status:'Listed'});})}>View order</Button>}

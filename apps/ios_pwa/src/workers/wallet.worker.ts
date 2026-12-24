@@ -12,6 +12,7 @@ import * as dotk from '../../generated/vendor/apps/browser_extension/src/backgro
 import {configureDotkDeriver,resolveDotkName} from '../../generated/vendor/apps/browser_extension/src/background/dotk';
 import {clearVaults,vaultCommand} from '../services/vaults';
 import {parseAmount} from '../domain/amount';
+import {guardDotkFreeze} from '../domain/dotk-freeze';
 import {loadTokenMarket} from '../services/token-market';
 import {executeOperation,type PrepareSignOptions} from '../services/operations';
 import {kcc20PlanReview,waitForPreparation} from '../services/kcc20-payment';
@@ -89,6 +90,7 @@ async function prepareSign(method:string,request:any,title:string,options?:Prepa
 async function readRecord(key:string){return call('store.read',{key});}
 async function writeRecord(key:string,value:string|null){await call(value===null?'store.delete':'store.write',{key,value});}
 async function dispatch(method:string,args:Record<string,any>){
+ guardDotkFreeze(method,args.operation);
  if(method==='initialize'){
   if(initialized)throw Error('Wallet already initialized.');
   if(!navigator.locks)throw Error('This Safari version cannot safely coordinate wallet windows. Update iOS.');
