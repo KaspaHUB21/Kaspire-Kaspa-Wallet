@@ -25,8 +25,9 @@ import {recoverInscription,exactJson} from '../../vendor/apps/pwa_runtime/src/in
 import type {AccountContext} from '../app/context';
 import {recoverKcc20Journal,runSavedKcc20,kcc20PlanReview} from './kcc20-payment';
 import {dotkRecoveryKey,saveDotkOffer,restoreDotkOffer,publishDotkOffer} from './dotk-listing';
+import {guardDotkFreeze} from '../domain/dotk-freeze';
 type Row=Record<string,any>;
-export type PrepareSignOptions={prepare?:'prepareKaspacomCommit'|'prepareKaspacomReveal'|'prepareKaspacomPskt';operation?:Row;continueListing?:boolean;recipientPolicy?:{recipient:string;selfCompound?:boolean}};
+export type PrepareSignOptions={prepare?:'prepareKaspacomCommit'|'prepareKaspacomReveal'|'prepareKaspacomPskt';operation?:Row;continueListing?:boolean;recipientPolicy?:{recipient:string;selfCompound?:boolean};beforeSign?:()=>Promise<void>};
 export type OperationHost={runtime:any;call:(method:string,args?:Row)=>Promise<any>;core:()=>Promise<any>;context:AccountContext;guard:()=>Promise<void>;prepareSign:(method:string,request:Row,title:string,options?:PrepareSignOptions)=>Promise<any>;requestApproval:(operation:string,title:string,review:Row,hash:string)=>Promise<any>;read:(key:string)=>Promise<string|null>;write:(key:string,value:string|null)=>Promise<void>;publish:(event:string,value:unknown)=>void;signal?:AbortSignal;preparation?:(work:(signal:AbortSignal,progress:(stage:string)=>void)=>Promise<any>)=>Promise<any>};
 type Prepared={request:Row;review:Row;operation:Row;type:string;wallet:string;network:string;epoch:number;at:number;method:string;plan?:Row};
 const prepared=new Map<string,Prepared>(),busy=new Set<string>();
@@ -177,6 +178,7 @@ function swapContext(h:OperationHost,state:Row,saveState:(v:Row)=>Promise<void>)
   broadcast:(raw:string,id:string)=>api.broadcastKcc20(raw,id),record:async(address:string,row:Row)=>{const k=`activity.${c.network}.${address}`,old=await h.read(k);const rows=old?JSON.parse(old):[];await h.write(k,JSON.stringify([row,...rows.filter((v:Row)=>v.transactionId!==row.transactionId)].slice(0,1000)));}};
 }
 export async function executeOperation(h:OperationHost,method:string,a:Row):Promise<any>{
+ guardDotkFreeze(method,a.operation);
  if(['transfer.submit','transfer.resume','transfer.check','market.dotk.operation'].includes(method)){
   const id=h.context.wallet.id;if(busy.has(id))throw Error('A payment is already in progress.');busy.add(id);
   try{return await executeApplicationOperation(h,method,a);}finally{busy.delete(id);}

@@ -10,6 +10,7 @@ import {kaspacomSignedJson} from '../domain/market-transport';
 import {needsMarketSync,marketStatusMatches} from '../domain/market-settlement';
 import {knsListingId,knsIsListed,knsOrderMatches} from '../domain/kns-listing';
 import {nftOrderMatches} from '../domain/nft-order';
+import {EscrowCheckout,escrowView} from './kaspacom-escrow';
 export {listingTotal} from '../domain/market-listing';
 type Row=Record<string,any>;
 const base='https://kaspire.kaslab.space/kaspacom-market-test-v1',node='https://kaspire.kaslab.space/api/local-node';
@@ -19,11 +20,13 @@ const sompi=(v:unknown)=>{const n=parseAmount(String(v??0),8);if(n>9000000000000
 const point=(row:Row)=>{const p=row.previousOutpoint??row;const tx=p.transactionId,index=p.index;if(!/^[a-f0-9]{64}$/.test(tx??'')||!Number.isInteger(index)||index<0)throw Error('Invalid saved purchase input.');return tx+':'+index;};
 class KaspaCom {
  private token?:string;private expires=0;private running=false;
- constructor(private h:OperationHost){}
+ private escrow:EscrowCheckout;
+ private writes:Promise<void>=Promise.resolve();
+ constructor(private h:OperationHost){this.escrow=new EscrowCheckout(h,record=>this.save(record));}
  private get address(){return this.h.context.address;}
  private get key(){return 'kaspire_kaspacom_recovery_v1:'+this.address;}
  async saved():Promise<Row[]>{const text=await this.h.read(this.key);const rows=text?JSON.parse(text):[];if(!Array.isArray(rows)||rows.length>2000)throw Error('Invalid saved marketplace journal. Nothing was erased.');return rows.map((r:Row)=>needsMarketSync(r)?{...r,status:'confirmed',marketSync:'pending'}:r);}
- private async save(record:Row){const rows=await this.saved(),next=rows.filter(r=>r.localId!==record.localId);await this.h.write(this.key,JSON.stringify([...next,record]));}
+ private save(record:Row){const task=this.writes.then(async()=>{const rows=await this.saved(),next=rows.filter(r=>r.localId!==record.localId);await this.h.write(this.key,JSON.stringify([...next,record]));});this.writes=task.catch(()=>{});return task;}
  private async json(url:string,options?:RequestInit,missing?:false):Promise<Row>;
  private async json(url:string,options:RequestInit|undefined,missing:boolean):Promise<Row|null>;
  private async json(url:string,options:RequestInit={},missing=false):Promise<Row|null>{
@@ -118,6 +121,7 @@ class KaspaCom {
  }
  private async noPending(){for(const r of await this.saved())if(r.stage!=='done')await this.reconcile(r);if((await this.saved()).some(r=>r.stage!=='done'))throw Error('Check or resume the saved KaspaCom transaction before creating another.');}
  async resume(r:Row,retry=false):Promise<Row>{
+  if(r.action==='escrow-buy')return escrowView(await this.escrow.checkPurchase(r));
   if(await this.reconcile(r))return this.syncMarket(r);await this.auth();const kind=r.kind;
   if(r.stage==='settle'){
    const signed=r.signed,id=signed.transactionId;
@@ -151,10 +155,12 @@ class KaspaCom {
   const kind=String(a.kind??'krc721');if(!['krc20','krc721','kns'].includes(kind))throw Error('Unsupported KaspaCom asset.');
   if(action==='browse'){
    const start=Number(a.offset??0);if(!Number.isSafeInteger(start)||start<0)throw Error('Invalid market offset.');
-   const complete=new Set((await this.saved()).filter(r=>r.kind===kind&&r.stage==='done'&&['cancel','buy'].includes(r.action)).map(r=>r.orderId));
+   const complete=new Set((await this.saved()).filter(r=>r.kind===kind&&r.stage==='done'&&['cancel','buy','escrow-buy'].includes(r.action)).map(r=>r.orderId));
    const rows:Row[]=[];let cursor=start,total=start+1;const traits=marketTraits(a.traits);
    while(rows.length<10&&cursor<total&&cursor<start+40){
-    const page=await this.request(`/${kind}/browse`,{search:a.search??'',sort:a.sort??'recent',offset:cursor,...(Object.keys(traits).length?{traits:JSON.stringify(traits)}:{})});
+    const page=kind==='krc721'&&/^[a-z0-9]{1,10}$/i.test(String(a.search??'').trim())
+     ?await this.escrow.browse(String(a.search),String(a.sort??'recent'),cursor,traits)
+     :await this.request(`/${kind}/browse`,{search:a.search??'',sort:a.sort??'recent',offset:cursor,...(Object.keys(traits).length?{traits:JSON.stringify(traits)}:{})});
     const source=marketRows(page);total=Number.isSafeInteger(page.totalCount)?page.totalCount:cursor+source.length;
     if(!source.length){total=cursor;break;}
     for(const row of source){cursor++;if(!complete.has(row.orderId)&&(row.status==null||row.status==='LISTED_FOR_SALE'))rows.push(row);if(rows.length===10)break;}
@@ -162,15 +168,29 @@ class KaspaCom {
    return {orders:rows,nextOffset:cursor<total?cursor:null};
   }
   if(action==='detail')return this.request(`/${kind}/orders/${a.id}`);
-  if(action==='saved')return this.saved();
+  if(action==='saved')return (await this.saved()).map(escrowView);
+  if(action==='escrowActivity'){
+   let receipts=(await this.saved()).filter(r=>r.action==='escrow-buy');
+   if(!this.running){
+    this.running=true;
+    try{for(const r of receipts.filter(r=>!r.deliveryTransactionId&&r.escrowState!=='awaiting-payment').slice(-3)){
+     try{await this.escrow.verifyDelivery(r);}catch{await this.h.guard();}
+    }}finally{this.running=false;}
+    receipts=(await this.saved()).filter(r=>r.action==='escrow-buy');
+   }
+   return receipts.filter(r=>r.deliveryTransactionId).map(r=>({transactionId:r.deliveryTransactionId,blockTime:r.deliveredAt,incoming:true,isAccepted:true,
+    assetKind:'KRC-721',assetSymbol:r.ticker,displayAmount:'1',tokenId:r.tokenId,counterparty:r.escrowAddress,type:'KaspaCom escrow delivery',
+    from:[{address:r.escrowAddress}],to:[{address:this.address}]}));
+  }
   if(action==='catalog')return this.request('/catalog',{kind,offset:a.offset??0});
   if(action==='traits')return this.request('/krc721/traits',{ticker:a.ticker});
   if(action==='summary')return this.request('/krc20/summary',{ticker:a.ticker});
   if(action==='owned')return kind==='krc721'?nftOwned(this.address,String(a.cursor??''),String(a.collection??a.search??'').toUpperCase()):api.walletAssetCategory(this.address,'mainnet',kind==='krc20'?'tokens':'domains',a.refresh===true);
   if(action==='check'){
    const r=(await this.saved()).find(r=>r.localId===a.id);if(!r)throw Error('Saved transaction not found.');
-   if(this.running)return r;this.running=true;
-   try{if(await this.reconcile(r,4000))return await this.syncMarket(r,a.background===true);return r;}finally{this.running=false;}
+   if(this.running)return escrowView(r);this.running=true;
+   try{if(r.action==='escrow-buy')return escrowView(await this.escrow.checkPurchase(r,a.background===true));
+    if(await this.reconcile(r,4000))return await this.syncMarket(r,a.background===true);return r;}finally{this.running=false;}
   }
   if(action==='listedNftOrder'){
    if(kind!=='krc721')throw Error('Choose a listed NFT.');
@@ -196,6 +216,11 @@ class KaspaCom {
     const next=nextMarketPage(data,offset,rows.length);if(next===null)break;if(typeof next!=='number'||next<=offset)throw Error('Invalid KaspaCom order page.');offset=next;
    }
    throw Error(agoraUnavailable?'The NFT is listed, but its Agora order lookup is temporarily unavailable. Refresh to retry.':'The NFT is listed, but its matching active order was not found in Agora or KaspaCom. No new listing was created.');
+  }
+  if(action==='transact'&&kind==='krc721'&&a.row?.isDecentralized===false){
+   if(a.buy!==true)throw Error('Legacy escrow cancellation is not available in Kaspire.');
+   if(this.running)throw Error('A KaspaCom operation is in progress.');this.running=true;
+   try{await this.noPending();return await this.escrow.buy(a.row);}finally{this.running=false;}
   }
   await this.auth();
   if(action==='listedOrder'){

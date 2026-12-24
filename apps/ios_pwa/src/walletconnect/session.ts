@@ -7,6 +7,7 @@ import type {SessionTypes,SignClientTypes} from '@walletconnect/types';
 import {wallet} from '../security/client';
 import {createRelayRecovery} from './relay-recovery';
 import {interactiveMethods,journalRequest} from './request-journal';
+import {isWyrmOrigin,wyrmMethods} from '../domain/wyrm-policy';
 export const kaspaMethods=['kaspa_getAccounts','kaspa_getNetwork','kaspa_getBalance','kaspa_getPublicKey','kaspa_switchNetwork','kaspa_signPersonal','kaspa_signAuth','kaspa_sendTransaction','kaspa_sendKrc20','kaspa_sendKrc721','kaspa_sendKcc20','kaspa_signPskt','kaspa_signVaultTransaction'];
 export const evmMethods=['eth_accounts','eth_requestAccounts','eth_chainId','wallet_switchEthereumChain','eth_sendTransaction'];
 const chains=['kaspa:mainnet','kaspa:testnet-10','eip155:202555','eip155:38833'];
@@ -76,8 +77,10 @@ export class DappSessions extends EventTarget {
   const accounts:Record<string,string>={'kaspa:mainnet':'kaspa:mainnet:'+c.row.address.split(':')[1],'kaspa:testnet-10':'kaspa:testnet-10:'+c.row.address.split(':')[1],'eip155:202555':'eip155:202555:'+evm,'eip155:38833':'eip155:38833:'+evm};
   const out:SessionTypes.Namespaces={};
   const add=(key:string,value:any,required:boolean)=>{
-   const namespace=key.split(':')[0],supported=namespace==='kaspa'?kaspaMethods:namespace==='eip155'?evmMethods:[];
+   const namespace=key.split(':')[0];
    const requested=value.chains??(key.includes(':')?[key]:chains.filter(c=>c.startsWith(namespace+':')));
+   const wyrms=isWyrmOrigin(proposal.params.proposer.metadata.url)&&requested.includes('kaspa:mainnet');
+   const supported=namespace==='kaspa'?[...kaspaMethods,...(wyrms?wyrmMethods:[])]:namespace==='eip155'?evmMethods:[];
    if(required&&(!supported.length||requested.some((x:string)=>!chains.includes(x))||value.methods.some((x:string)=>!supported.includes(x))))throw Error('This dApp requires an unsupported chain or method.');
    const accepted=requested.filter((x:string)=>chains.includes(x)),methods=value.methods.filter((x:string)=>supported.includes(x));if(!accepted.length||!methods.length)return;
    const previous=out[key];out[key]={chains:[...new Set([...(previous?.chains??[]),...accepted])],methods:[...new Set([...(previous?.methods??[]),...methods])],events:[...new Set([...(previous?.events??[]),...(value.events??[]).filter((x:string)=>['accountsChanged','networkChanged','balanceChanged','chainChanged'].includes(x))])],accounts:[...new Set([...(previous?.accounts??[]),...accepted.map((x:string)=>accounts[x])])]};
@@ -122,6 +125,9 @@ export class DappSessions extends EventTarget {
   let response:any;
   try{
    if(!session||session.expiry*1000<Date.now())throw Error('Session expired.');
+   if(wyrmMethods.includes(method)&&(chain!=='kaspa:mainnet'||!isWyrmOrigin(session.peer.metadata.url)||
+     r.verifyContext?.verified?.validation==='INVALID'||r.verifyContext?.verified?.isScam===true))
+    throw Error('Covenant Wyrm requests require GothDAG on Kaspa Mainnet.');
    if(r.params.request.expiryTimestamp!==undefined&&r.params.request.expiryTimestamp*1000<=Date.now())throw Error('This request expired. Start it again in the dApp.');
    const permissions=Object.values(session.namespaces).find(n=>n.methods.includes(method)&&n.accounts.some(a=>a.startsWith(chain+':')));if(!permissions)throw Error('This method or account was not approved.');
    const account=permissions.accounts.find(a=>a.startsWith(chain+':'))!,address=account.slice(chain.length+1);

@@ -1,4 +1,5 @@
-export const interactiveMethods=new Set(['kaspa_signPersonal','kaspa_signAuth','kaspa_sendTransaction','kaspa_sendKrc20','kaspa_sendKrc721','kaspa_sendKcc20','kaspa_signPskt','kaspa_signVaultTransaction','eth_sendTransaction','kaspa_switchNetwork','wallet_switchEthereumChain']);
+import {wyrmMethods} from '../domain/wyrm-policy';
+export const interactiveMethods=new Set(['kaspa_signPersonal','kaspa_signAuth','kaspa_sendTransaction','kaspa_sendKrc20','kaspa_sendKrc721','kaspa_sendKcc20','kaspa_signPskt','kaspa_signVaultTransaction','eth_sendTransaction','kaspa_switchNetwork','wallet_switchEthereumChain',...wyrmMethods]);
 /** Once interactive work starts, an interrupted response is never permission to repeat it. */
 export async function journalRequest({read,write,digest,interactive,invoke,id}:{read:()=>Promise<string|null>;write:(text:string)=>Promise<unknown>;digest:string;interactive:boolean;invoke:()=>Promise<unknown>;id:number}){
  const text=await read();

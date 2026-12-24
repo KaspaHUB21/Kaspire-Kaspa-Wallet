@@ -8,6 +8,8 @@ import {evmTransactionFields} from './evm-fields';
 import * as api from '../../generated/vendor/apps/browser_extension/src/background/api';
 import * as evm from '../../generated/vendor/apps/browser_extension/src/background/evm';
 import {providerBinding,providerEntries,assertNoPendingProvider,recoverProvider} from './evm-provider-recovery';
+import {wyrmRequest} from './wyrms';
+import {wyrmMethods} from '../domain/wyrm-policy';
 type Row=Record<string,any>;
 export async function providerRequest(h:OperationHost,a:Row){
  const c=h.context,chain=String(a.chain),method=String(a.method),p:Row=Array.isArray(a.params)?a.params[0]??{}:a.params??{};
@@ -17,6 +19,7 @@ export async function providerRequest(h:OperationHost,a:Row){
  const address=isEvm?(await h.call('deriveEvmAddress')).address:c.address;
  if(String(a.account).toLowerCase()!==(isEvm?address:payload).toLowerCase())throw Error('The selected wallet is not the account approved for this dApp.');
  if(p.from&&String(p.from).toLowerCase()!==address.toLowerCase()||p.address&&String(p.address).toLowerCase()!==address.toLowerCase())throw Error('Request sender differs from the approved account.');
+ if(wyrmMethods.includes(method))return wyrmRequest(h,method,p,String(a.origin??''));
  if(['kaspa_getAccounts','eth_accounts','eth_requestAccounts'].includes(method))return [address];
  if(method==='kaspa_getNetwork')return c.network;
  if(method==='eth_chainId')return '0x'+evm.evmConfig(c.network).chainId.toString(16);

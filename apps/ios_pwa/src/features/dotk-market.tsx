@@ -28,7 +28,7 @@ export default function DotkMarket(){
   void directory.then(async offers=>{
    if(current!==generation.current)return;setPublished(new Set(offers.map((row:Row)=>row.listingTxId)));
    const own=offers.filter((row:Row)=>row.terms?.seller===account.address);if(!own.length)return;
-   if(tab==='history'&&own.length){setRows(old=>[...old,...own.filter(row=>!old.some(saved=>saved.listingTxId===row.listingTxId))]);setDataTab(tab);setRevision(current);}
+   if(tab==='history'&&own.length){setRows(old=>[...old,...own.filter((row:Row)=>!old.some(saved=>saved.listingTxId===row.listingTxId))]);setDataTab(tab);setRevision(current);}
    let local:Row[];try{local=await call('saved');}catch{return;}
    for(const offer of own.filter((row:Row)=>!local.some(saved=>saved.listingTxId===row.listingTxId))){
     if(current!==generation.current)return;

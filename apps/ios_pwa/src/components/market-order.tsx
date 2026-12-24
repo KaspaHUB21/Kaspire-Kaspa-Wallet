@@ -4,6 +4,7 @@ import {formatAmount} from '../domain/amount';
 import {Icon} from './icon';
 import {marketImage} from '../domain/market-listing';
 import {marketReceiptState} from '../domain/market-settlement';
+import {escrowMessage} from '../domain/escrow-state';
 import {SellerNftTraits} from './seller-nft-traits';
 import {TransactionProgress} from './transaction-progress';
 type Row=Record<string,any>;
@@ -20,7 +21,7 @@ export function MarketReceipt({row,title,onClose,onCheck}:{row:Row;title:string;
   timer=setTimeout(()=>void poll(),1000);return()=>{active=false;clearTimeout(timer);};
  },[row.localId,state.transactionId,!!onCheck,state.checking]);
  return <Modal title={title} presentation="page" onClose={onClose}>
-  {state.checking?<TransactionProgress title={row.action==='buy'&&state.syncing?'Finalizing purchase':state.title} transactionId={state.syncing?undefined:state.transactionId} message={state.syncing?'Confirmed on chain. Updating the KaspaCom order status…':'Checking the exact saved transaction on the network. No second purchase is created.'}/>:<><div className="swap-result-icon"><Icon kind={state.confirmed||state.listed?'check':'refresh'}/></div><h2 className="swap-result-title">{state.title}</h2></>}
+  {state.checking?<TransactionProgress title={row.action==='buy'&&state.syncing?'Finalizing purchase':state.title} transactionId={state.syncing?undefined:state.transactionId} message={row.action==='escrow-buy'?escrowMessage(row):state.syncing?'Confirmed on chain. Updating the KaspaCom order status…':'Checking the exact saved transaction on the network. No second purchase is created.'}/>:<><div className="swap-result-icon"><Icon kind={state.confirmed||state.listed?'check':'refresh'}/></div><h2 className="swap-result-title">{state.title}</h2></>}
   {(!state.checking||state.syncing)&&<Card><Details value={{Status:state.confirmed?'Confirmed':state.listed?'Listed':row.status??row.stage??'Saved',Action:row.action,...(state.syncing?{'KaspaCom status':'Update pending'}:{}),'Transaction ID':state.transactionId,'Order ID':row.orderId}}/></Card>}
   {row.marketSyncError&&state.syncing&&<p className="muted">{row.marketSyncError}</p>}<ErrorBox error={error}/>
   {onCheck&&state.checking&&<Button className="secondary full-action" disabled={checking} onClick={()=>void check(false)}>{checking?'Checking status…':'Check status'}</Button>}

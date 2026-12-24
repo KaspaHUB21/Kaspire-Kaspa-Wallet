@@ -791,7 +791,10 @@ export class WalletRuntime {
         try{const r=parsed(raw);return r.type==='inscription'&&(r.signed?.transactionId===id||r.reveal?.transactionId===id);}catch{return false;}
       });
       if(inscription&&method==='resumeSavedPayment')throw Error('Resume this asset transfer in Send assets. Its exact commit and reveal recovery is preserved.');
-      const testnet=typeof entry.request==='string'&&parsed(entry.request).sender?.startsWith('kaspatest:');
+      const request=parsed(entry.request);
+      if(method==='resumeSavedPayment'&&(request.kaspacomEscrowPayment||request.kaspireWyrmCommit))
+        throw Error('Check this exact payment in KaspaCom or GothDAG. No replacement or automatic rebroadcast is allowed.');
+      const testnet=request.sender?.startsWith('kaspatest:');
       const readRoot=testnet?'https://api-tn10.kaspa.org':'https://kaspire.kaslab.space/api/local-node';
       const submitRoot=testnet?'https://api-tn10.kaspa.org':'https://kaspire.kaslab.space/api';
       const check=async()=>{

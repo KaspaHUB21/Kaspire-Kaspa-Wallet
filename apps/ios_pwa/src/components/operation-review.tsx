@@ -9,6 +9,12 @@ import {VaultReview} from './vault-review';
 type Row=Record<string,any>;
 function kas(value:unknown){return typeof value==='string'&&/^-?\d+$/.test(value)||typeof value==='number'&&Number.isSafeInteger(value)?formatAmount(String(value),8)+' KAS':'Unavailable';}
 export function CoreReview({review}:{review:Row}){
+ if(review.kaspireWyrmReview===true)return <><Card><h3>Covenant Wyrm · GothDAG</h3>
+ <p>{review.action?'This consumes the current Wyrm state and creates its authorized successor.':'This creates a permanent Mainnet asset. One KAS remains locked in its state cell.'}</p>
+ <Details value={{Action:review.action??'Genesis mint',Serial:review.serial,Element:review.element,'Covenant ID':review.covenantId,
+ 'Template hash':review.templateHash,'Confirmed action DAA':review.actionDaaScore,Recipient:review.recipient,Name:review.name,
+ 'Feed kind':review.specialFeedKind,Specialization:review.specialization,'Network fee':kas(review.feeSompi)}}/>
+ </Card><TechnicalDetails value={review}/></>;
  if(['kaspire-covenant-vault-v1','kaspire-covenant-vault-v2'].includes(review.profile)&&review.terms)return <VaultReview review={review}/>;
  if(review.profile==='dotk-listing-recovery-v1')return <Card><p>{review.message}</p><pre className="dotk-recovery-code">{JSON.stringify(review.offer)}</pre><Copy value={JSON.stringify(review.offer)} label="Copy recovery code"/></Card>;
  if(isDotkMarketReview(review))return <DotkMarketReview review={review}/>;

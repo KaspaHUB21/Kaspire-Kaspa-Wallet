@@ -15,6 +15,7 @@ import {parseAmount} from '../domain/amount';
 import {guardDotkFreeze} from '../domain/dotk-freeze';
 import {loadTokenMarket} from '../services/token-market';
 import {executeOperation,type PrepareSignOptions} from '../services/operations';
+import {kaspacom} from '../services/kaspacom';
 import {kcc20PlanReview,waitForPreparation} from '../services/kcc20-payment';
 import {providerRequest} from '../services/provider';
 import {assertRecipientAllowed,decodeRecipientPolicy,recipientPolicyKey} from '../security/recipient-policy';
@@ -75,7 +76,10 @@ async function requestApproval(operation:string,title:string,review:any,hash:str
 async function prepareSign(method:string,request:any,title:string,options?:PrepareSignOptions,expected?:Awaited<ReturnType<typeof context>>,vault?:{take:()=>unknown;beforeSign:()=>Promise<void>}){
  const prepare=options?.prepare??method.replace(/^sign/,'prepare'),raw=JSON.stringify(request),c=expected??await context();
  const nativeReview=await serial(async()=>{await guard(c);return runtime.call(prepare,{request:raw,...(options?.operation?{operation:JSON.stringify(options.operation)}:{})});});await guard(c);
- const review=method==='signKcc20Plan'?kcc20PlanReview(request,nativeReview):nativeReview;
+ const review=method==='signKcc20Plan'?kcc20PlanReview(request,nativeReview):
+   method.startsWith('signWyrm')?{...nativeReview,kaspireWyrmReview:true,action:request.action,
+    recipient:request.recipient,name:request.name,specialFeedKind:request.specialFeedKind,
+    specialization:request.specialization}:nativeReview;
  // Reuse only the runtime's exact KaspaCom listing scope. That implementation
  // checks asset, amount, price, predecessor, wallet, epoch and the 3-minute
  // deadline; purchases, cancellation and other marketplace profiles never qualify.
@@ -83,9 +87,10 @@ async function prepareSign(method:string,request:any,title:string,options?:Prepa
  if(token)await requestApproval('confirm',title,review,'');
  else token=await requestApproval(method,title,review,review.reviewHash);
  await guard(c);
+ if(options?.beforeSign)await options.beforeSign();
  if(vault){await vault.beforeSign();return serial(async()=>{await guard(c);return runtime.call(method,{request:raw,reviewHash:review.reviewHash,authorizationToken:token,stageVault:true,takeOpeningGrant:vault.take});});}
  if(options?.recipientPolicy){const policy=options.recipientPolicy;return serial(async()=>{await assertRecipientAllowed({read:key=>runtime.call('store.read',{key}),core,guard:()=>guard(c),context:c},policy.recipient,policy.selfCompound===true);return runtime.call(method,{request:raw,reviewHash:review.reviewHash,authorizationToken:token});});}
- return call(method,{request:raw,reviewHash:review.reviewHash,authorizationToken:token});
+ return serial(async()=>{await guard(c);return runtime.call(method,{request:raw,reviewHash:review.reviewHash,authorizationToken:token});});
 }
 async function readRecord(key:string){return call('store.read',{key});}
 async function writeRecord(key:string,value:string|null){await call(value===null?'store.delete':'store.write',{key,value});}
@@ -189,7 +194,6 @@ async function dispatch(method:string,args:Record<string,any>){
   if(category==='kcc20'){const unsubscribe=api.observeCovenantAssets(c.address,items=>publish('covenant-assets',{key:c.wallet.id+':'+c.network+':'+c.address,source:category,items}));try{return await api.walletAssetCategory(c.address,network,category,args.refresh===true);}finally{unsubscribe();}}
   return api.walletAssetCategory(c.address,network,category==='krc20'?'tokens':category==='kns'?'domains':category,args.refresh===true);
  }
- if(method==='api.history')return activitySource(c.address,network,accountAddresses,String(args.source),Math.min(1000,Number(args.limit??50)));
  if(method==='api.price')return api.marketPrice(String(args.currency??'USD'));
  if(method==='api.resolve'){const target=args.contact===true&&['kasplex','igra'].includes(network)?'mainnet':network;const result=await resolveRecipient(String(args.value),target,{resolve:api.resolveWalletInput,validate:(address,testnet)=>wasm.addressWithPrefix(address,testnet)});await guard(c);return result;}
  if(method==='api.diagnostics')return api.networkDiagnostics(c.address,network);
@@ -232,6 +236,18 @@ async function dispatch(method:string,args:Record<string,any>){
  const host={runtime,call:scopedCall,core,context:c,guard:()=>guard(c),prepareSign:scopedSign,
   requestApproval:async(operation:string,title:string,review:any,hash:string)=>{await guard(c);const answer=await requestApproval(operation,title,review,hash);await guard(c);return answer;},
   read:scopedRead,write:scopedWrite,publish,preparation};
+ if(method==='api.history'){
+  const source=String(args.source),limit=Math.min(1000,Number(args.limit??50));
+  const remote=activitySource(c.address,c.network,accountAddresses,source,limit);
+  if(c.network!=='mainnet'||!['Covenant history','NFT/name history'].includes(source))return remote;
+  const local=(source==='Covenant history'?scopedRead('wyrm.activity.'+c.address).then(raw=>JSON.parse(raw??'[]')):
+   kaspacom(host,'escrowActivity',{kind:'krc721'})).catch(()=>[]);
+  const [unpacked,rows]=await Promise.all([remote.then(feed=>({feed}),error=>({error})),local]);
+  await guard(c);
+  if('error' in unpacked&&!rows.length)throw unpacked.error;
+  const feed='feed' in unpacked&&unpacked.feed?unpacked.feed:{items:[],warnings:[source+' temporarily unavailable; local receipts are still shown.']};
+  return {...feed,items:[...rows.filter((row:any)=>!feed.items.some(item=>item.transactionId===row.transactionId)),...feed.items].slice(0,limit)};
+ }
  if(method==='provider.request'){
   const expected=args.sessionContext;
   if(expected&&(expected.walletId!==c.wallet.id||expected.epoch!==c.epoch||expected.address!==c.address||expected.network!==c.network))throw Error('WalletConnect wallet context changed. Reconnect before requesting approval.');
