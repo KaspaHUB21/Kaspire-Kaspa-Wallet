@@ -15,6 +15,7 @@ import {openCovenantVaults} from './covenantVaults';
 import {openP2sh, receiveModeTabs} from './p2sh';
 import { sortedAssets, assetTicker, sameAsset } from "../shared/assetPresentation";
 import {operationDeadline} from '../shared/operationDeadline';
+import {dotkMarketPauseNotice, dotkMarketPauseTitle, dotkMarketWritesPaused, mergeDotkOffers} from '../shared/dotkMarketPolicy';
 import {mergeRocketAssets} from '../background/kasparocket';
 const root = document.querySelector<HTMLElement>("#app")!;
 document.documentElement.classList.toggle('side-panel', location.pathname === '/sidepanel.html');
@@ -57,6 +58,7 @@ async function rawCommand(name: string, values: Record<string, unknown> = {}) {
   // Holdings discovery is a paced read across the whole catalogue, not a
   // signing review. Keep its progressive listener alive beyond 30 seconds.
   const holdings = name === 'assetCategory' && ['kcc20','kforge','kasforge'].includes(String(values.category));
+  const dotkRead = ['dotkMarketOffers', 'dotkMarketStatus', 'dotkMarketNames'].includes(name);
   let timer: number | undefined;
   try {
     const response = await Promise.race([
@@ -72,10 +74,12 @@ async function rawCommand(name: string, values: Record<string, unknown> = {}) {
               new Error(
                 holdings
                   ? "Some covenant balances are still loading. Already found assets remain visible. Please retry."
-                  : "The secure review did not respond within 30 seconds. Try again.",
+                  : dotkRead
+                    ? "The dot.k data source is taking too long. Already found listings remain visible. Refresh to retry."
+                    : "The secure review did not respond within 30 seconds. Try again.",
               ),
             ),
-          holdings ? 120_000 : 30_000,
+          holdings || dotkRead ? 120_000 : 30_000,
         ) as unknown as number;
       }),
     ]);
@@ -2309,7 +2313,8 @@ type MarketTab = "browse" | "names" | "listings";
 const market = {
   offers: [] as any[], saved: [] as any[], names: [] as any[], statuses: {} as Record<string, any>,
   published: new Set<string>(), tab: "browse" as MarketTab, query: "", sort: 'newest', lengths: new Set<number>(),
-  limit: 12, generation: 0, loading: false, namesLoading: false, verifying: false, error: "", verifyEpoch: 0,
+  limit: 12, generation: 0, loading: false, namesLoading: false, savedLoading: false, error: "", verifyEpoch: 0,
+  directoryError: "", namesError: "", savedError: "", address: "",
 };
 function marketPrice(value: any) { return `${sompiLabel(value)}`; }
 function marketStatusLabel(value: any) {
@@ -2346,7 +2351,11 @@ function filteredMarketRows() {
 function marketOfferCard(offer: any, mine: boolean) {
   const item = market.statuses[offer.listingTxId], active = item?.state === "active";
   const terminal = ["sold", "cancelled"].includes(item?.state);
-  return `<article class="market-offer" data-offer="${esc(offer.listingTxId)}"><h2 data-preserve-case>${esc(offer.terms.name)}.k</h2><strong>${esc(marketPrice(offer.terms.priceSompi))}</strong><p class="market-status">${esc(marketStatusLabel(item))}</p>${item?.transactionId ? `<code>${esc(item.transactionId)}</code>` : ""}<div class="market-actions">${mine ? `${!terminal ? `<button class="outline recovery-code">Recovery code</button><button class="outline publish-offer" ${market.published.has(offer.listingTxId) ? "disabled" : ""}>${market.published.has(offer.listingTxId) ? "Published" : "Publish"}</button><button class="cancel-offer" ${active ? "" : "disabled"}>Cancel listing</button>` : ""}` : `<button class="buy-offer" ${active ? "" : "disabled"}>Review purchase</button>`}</div></article>`;
+  const recovery = mine && !terminal ? '<button class="outline recovery-code">Recovery code</button>' : "";
+  const trade = dotkMarketWritesPaused ? "" : mine
+    ? terminal ? "" : `<button class="outline publish-offer" ${market.published.has(offer.listingTxId) ? "disabled" : ""}>${market.published.has(offer.listingTxId) ? "Published" : "Publish"}</button><button class="cancel-offer" ${active ? "" : "disabled"}>Cancel listing</button>`
+    : `<button class="buy-offer" ${active ? "" : "disabled"}>Review purchase</button>`;
+  return `<article class="market-offer" data-offer="${esc(offer.listingTxId)}"><h2 data-preserve-case>${esc(offer.terms.name)}.k</h2><strong>${esc(marketPrice(offer.terms.priceSompi))}</strong><p class="market-status">${esc(marketStatusLabel(item))}</p>${item?.transactionId ? `<code>${esc(item.transactionId)}</code>` : ""}${recovery || trade ? `<div class="market-actions">${recovery}${trade}</div>` : ""}</article>`;
 }
 function paintMarketplace() {
   const host = document.querySelector<HTMLElement>("#market-content");
@@ -2357,17 +2366,22 @@ function paintMarketplace() {
     return;
   }
   const tabs = `<div class="market-tabs">${[["browse","Browse"],["names","My names"],["listings","My listings"]].map(([id,label]) => `<button data-market-tab="${id}" class="${market.tab === id ? "active" : ""}">${label}</button>`).join("")}</div>`;
+  const note = dotkMarketWritesPaused
+    ? `<div class="review-card" id="dotk-trading-paused"><b>${esc(dotkMarketPauseTitle)}</b><p>${esc(dotkMarketPauseNotice)}</p></div>`
+    : "";
+  const hint = (text: string) => text ? `<p class="market-status" role="status">${esc(text)}</p>` : "";
   let body = "";
   if (market.tab === "browse") {
     const rows = visibleMarketRows();
-    body = `<div class="market-tools"><label>Search dot.k names<input id="market-search" value="${esc(market.query)}"></label><label>Sort offers<select id="market-sort">${[['newest','Newest listings'],['asc','Price: Low to High'],['desc','Price: High to Low']].map(([value,label])=>`<option value="${value}" ${market.sort===value?'selected':''}>${label}</option>`).join('')}</select></label></div><details class="review-card"><summary>Name length</summary>${['1–3 characters','4–6 characters','7–9 characters','10+ characters'].map((label,index)=>`<label><input type="checkbox" data-market-length="${index}" ${market.lengths.has(index)?'checked':''}> ${label}</label>`).join('')}</details>${rows.length ? rows.map((offer) => marketOfferCard(offer, offer.terms.seller === status.selectedAddress)).join("") : market.loading ? '<div class="loading">Loading offers…</div>' : '<div class="empty">No offers found</div>'}${filteredMarketRows().length > market.limit ? '<button id="market-more" class="outline">Load more</button>' : ""}`;
+    body = `<div class="market-tools"><label>Search dot.k names<input id="market-search" value="${esc(market.query)}"></label><label>Sort offers<select id="market-sort">${[['newest','Newest listings'],['asc','Price: Low to High'],['desc','Price: High to Low']].map(([value,label])=>`<option value="${value}" ${market.sort===value?'selected':''}>${label}</option>`).join('')}</select></label></div><details class="review-card"><summary>Name length</summary>${['1–3 characters','4–6 characters','7–9 characters','10+ characters'].map((label,index)=>`<label><input type="checkbox" data-market-length="${index}" ${market.lengths.has(index)?'checked':''}> ${label}</label>`).join('')}</details>${hint(market.directoryError)}${rows.length ? rows.map((offer) => marketOfferCard(offer, offer.terms.seller === status.selectedAddress)).join("") : market.loading ? '<div class="loading">Loading offers…</div>' : market.directoryError ? '' : '<div class="empty">No offers found</div>'}${filteredMarketRows().length > market.limit ? '<button id="market-more" class="outline">Load more</button>' : ""}`;
   } else if (market.tab === "names") {
-    body = `${market.namesLoading ? '<div class="loading">Loading names…</div>' : ""}${market.names.length ? market.names.map((name) => `<article class="market-name"><span class="market-name-icon">@</span><b data-preserve-case>${esc(name.name)}</b><button class="list-name" data-name="${esc(name.name)}">List for sale</button></article>`).join("") : !market.namesLoading ? '<div class="empty">No dot.k names found for this address</div>' : ""}`;
+    body = `${hint(market.namesError)}${market.namesLoading ? '<div class="loading">Loading names…</div>' : ""}${market.names.length ? market.names.map((name) => `<article class="market-name"><span class="market-name-icon">@</span><b data-preserve-case>${esc(name.name)}</b>${dotkMarketWritesPaused ? "" : `<button class="list-name" data-name="${esc(name.name)}">List for sale</button>`}</article>`).join("") : !market.namesLoading && !market.namesError ? '<div class="empty">No dot.k names found for this address</div>' : ""}`;
   } else {
     const rows = visibleMarketRows();
-    body = `<button id="market-import" class="outline">Restore listing recovery code</button><div class="review-card"><p>Cancel a listing first to change its price. Once cancellation is confirmed, refresh My names and list again. Recovery entries stay in this extension after a sale or cancellation.</p></div>${rows.length ? rows.map((offer) => marketOfferCard(offer, true)).join("") : market.loading ? '<div class="loading">Loading listings…</div>' : '<div class="empty">No saved listings</div>'}${market.saved.length > market.limit ? '<button id="market-more" class="outline">Load more</button>' : ""}`;
+    const loading = market.loading || market.savedLoading;
+    body = `<button id="market-import" class="outline">Restore listing recovery code</button>${dotkMarketWritesPaused ? "" : '<div class="review-card"><p>Cancel a listing first to change its price. Once cancellation is confirmed, refresh My names and list again.</p></div>'}${hint(market.directoryError)}${hint(market.savedError)}${loading ? '<div class="loading">Checking for additional listings…</div>' : ""}${rows.length ? rows.map((offer) => marketOfferCard(offer, true)).join("") : loading || market.directoryError || market.savedError ? "" : '<div class="empty">No saved listings</div>'}${market.saved.length > market.limit ? '<button id="market-more" class="outline">Load more</button>' : ""}`;
   }
-  host.innerHTML = `${tabs}${market.loading ? '<div class="market-progress"></div>' : ""}${market.error ? `<p class="error">${esc(market.error)}</p>` : ""}${body}`;
+  host.innerHTML = `${note}${tabs}${market.loading ? '<div class="market-progress"></div>' : ""}${market.error ? `<p class="error">${esc(market.error)}</p>` : ""}${body}`;
   host.querySelectorAll<HTMLButtonElement>("[data-market-tab]").forEach((button) => button.onclick = () => {
     market.tab = button.dataset.marketTab as MarketTab; market.limit = 12; paintMarketplace(); void verifyVisibleMarket();
   });
@@ -2416,32 +2430,64 @@ async function dotkMarketplace() {
   if (status.network === "mainnet") await loadMarketplace(); else paintMarketplace();
 }
 async function loadMarketplace() {
-  const generation = ++market.generation; market.loading = true; market.namesLoading = true; market.error = ""; market.statuses = {}; paintMarketplace();
-  void command("dotkMarketNames").then((names) => { if (generation === market.generation) { market.names = names; market.namesLoading = false; paintMarketplace(); } }).catch(() => { if (generation === market.generation) { market.namesLoading = false; paintMarketplace(); } });
-  try {
-    const [offers, saved] = await Promise.all([command("dotkMarketOffers"), command("dotkMarketSaved")]);
-    if (generation !== market.generation) return;
-    market.offers = offers; market.saved = saved; market.published = new Set(offers.map((offer: any) => offer.listingTxId));
-    const mine = offers.filter((offer: any) => offer.terms.seller === status.selectedAddress);
-    await Promise.all(mine.map((offer: any) => command("dotkMarketRemember", { offer })));
-    market.saved = await command("dotkMarketSaved");
-  } catch (error) { if (generation === market.generation) market.error = (error as Error).message; }
-  if (generation !== market.generation) return;
-  market.loading = false; paintMarketplace(); void verifyVisibleMarket();
+  const generation = ++market.generation, seller = String(status.selectedAddress ?? "");
+  const current = () => generation === market.generation && status.selectedAddress === seller &&
+    status.network === "mainnet" && !!document.querySelector("#market-content");
+  if (market.address !== seller) {
+    market.address = seller; market.saved = []; market.names = []; market.offers = []; market.published.clear();
+  }
+  market.loading = market.namesLoading = market.savedLoading = true;
+  market.error = market.directoryError = market.savedError = market.namesError = "";
+  market.statuses = {};
+  paintMarketplace();
+  const show = () => { if (current()) { paintMarketplace(); void verifyVisibleMarket(); } };
+  void command("dotkMarketNames").then(names => {
+    if (current()) market.names = names;
+  }).catch(() => {
+    if (current()) market.namesError = "Name lookup is unavailable. Refresh to retry.";
+  }).finally(() => { if (current()) { market.namesLoading = false; paintMarketplace(); } });
+  const local = command("dotkMarketSaved", { seller }).then(saved => {
+    if (current()) market.saved = mergeDotkOffers(saved, market.saved);
+  }).catch(() => {
+    if (current()) market.savedError = "Saved listing recovery data could not be loaded. Refresh to retry.";
+  }).finally(() => { if (current()) { market.savedLoading = false; show(); } });
+  const directory = command("dotkMarketOffers").then(async ({offers, complete}) => {
+    if (!current()) return;
+    market.loading = false;
+    market.offers = complete ? offers : mergeDotkOffers(offers, market.offers);
+    market.published = new Set(market.offers.map(offer => offer.listingTxId));
+    if (!complete) market.directoryError = "The marketplace directory is incomplete. Found and saved listings remain visible.";
+    const mine = offers.filter((offer: any) => offer.terms.seller === seller);
+    // Show discoveries immediately, even when local storage is unavailable.
+    market.saved = mergeDotkOffers(market.saved, mine);
+    show();
+    if (!mine.length) return;
+    try {
+      const restored = await command("dotkMarketRemember", { offers: mine, seller });
+      if (current()) market.saved = mergeDotkOffers(restored, market.saved);
+    } catch {
+      if (current()) market.savedError = "Found listings are visible, but recovery data could not be saved on this device.";
+    }
+  }).catch(() => {
+    if (current()) market.directoryError = "The marketplace directory is unavailable. Found and saved listings remain visible.";
+  }).finally(() => { if (current()) { market.loading = false; show(); } });
+  await Promise.all([local, directory]);
 }
 async function verifyVisibleMarket() {
   const epoch = ++market.verifyEpoch;
-  if (market.loading || market.tab === "names" || view !== "marketplace") { market.verifying = false; return; }
-  market.verifying = true; const generation = market.generation;
-  try {
-    while (view === "marketplace" && generation === market.generation && epoch === market.verifyEpoch && market.tab !== ("names" as MarketTab)) {
-      const pending = visibleMarketRows().filter((offer) => !market.statuses[offer.listingTxId]).slice(0, 2);
-      if (!pending.length) break;
-      await Promise.all(pending.map(async (offer) => { const result = await command("dotkMarketStatus", { offer }); if (generation === market.generation && epoch === market.verifyEpoch && view === "marketplace") market.statuses[offer.listingTxId] = result; }));
-      if (generation === market.generation && epoch === market.verifyEpoch && view === "marketplace") { market.offers = market.offers.filter((offer) => !["sold","cancelled"].includes(market.statuses[offer.listingTxId]?.state)); paintMarketplace(); }
-    }
-  } catch (error) { if (generation === market.generation && epoch === market.verifyEpoch) { market.error = (error as Error).message; paintMarketplace(); } }
-  finally { if (epoch === market.verifyEpoch) market.verifying = false; }
+  const generation = market.generation;
+  const current = () => !!document.querySelector("#market-content") && status.selectedAddress === market.address &&
+    status.network === "mainnet" && generation === market.generation && epoch === market.verifyEpoch &&
+    market.tab !== "names";
+  while (current()) {
+    const pending = visibleMarketRows().filter((offer) => !market.statuses[offer.listingTxId]).slice(0, 2);
+    if (!pending.length) break;
+    await Promise.all(pending.map(async offer => {
+      const result = await command("dotkMarketStatus", { offer }).catch(() => ({state: "unavailable"}));
+      if (current()) market.statuses[offer.listingTxId] = result;
+    }));
+    if (current()) { market.offers = market.offers.filter(offer => !["sold", "cancelled"].includes(market.statuses[offer.listingTxId]?.state)); paintMarketplace(); }
+  }
 }
 function listMarketName(name: string) {
   const overlay = document.createElement("div"); overlay.className = "kaspire-modal";

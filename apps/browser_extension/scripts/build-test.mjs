@@ -39,6 +39,10 @@ await build({entryPoints:["src/background/rocketSwaps.ts"],outfile:"tests/genera
 execFileSync("cargo",["build","--locked","--release","--lib","-p","kaspa_secure_core","--target","wasm32-unknown-unknown"],{cwd:"../..",stdio:"inherit"});
 execFileSync("/root/.cargo/bin/wasm-bindgen",[resolve(cargoTargetDir,"wasm32-unknown-unknown/release/kaspa_secure_core.wasm"),"--target","web","--out-dir","tests/generated/wasm","--no-typescript"],{stdio:"inherit"});
 await rename("tests/generated/wasm/kaspa_secure_core.js","tests/generated/wasm/kaspa_secure_core.mjs");
+for (const entry of ["background/dotkMarket", "shared/dotkMarketPolicy"]) {
+  await build({entryPoints:[`src/${entry}.ts`],outfile:`tests/generated/${entry.split('/').at(-1)}.mjs`,
+    bundle:true,format:"esm",platform:"node",target:"node20",alias:{"kaspire-wasm":resolve("tests/generated/wasm/kaspa_secure_core.mjs")}});
+}
 await build({entryPoints:["src/background/vault.ts"],outfile:"tests/generated/vault.mjs",bundle:true,format:"esm",platform:"node",target:"node20",alias:{"kaspire-wasm":resolve("tests/generated/wasm/kaspa_secure_core.mjs")}});
 await build({entryPoints:["src/background/covenantVaults.ts"],outfile:"tests/generated/covenantVaults.mjs",bundle:true,format:"esm",platform:"node",target:"node20",plugins:[{name:"shared-test-wasm-instance",setup(builder){
   builder.onResolve({filter:/^kaspire-wasm$/},()=>({path:"./wasm/kaspa_secure_core.mjs",external:true}));

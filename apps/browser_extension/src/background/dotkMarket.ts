@@ -1,5 +1,6 @@
 import { core } from "./core";
 import { dotkBareName, dotkNamesOf, DOTK_REGISTRY } from "./dotk";
+import { mergeDotkOffers, requireDotkMarketWrites } from "../shared/dotkMarketPolicy";
 
 export const MARKET_DIRECTORY = "https://kaspire.kaslab.space/market-test-v1";
 export const MARKET_NODE = "https://kaspire.kaslab.space/api/local-node";
@@ -72,17 +73,22 @@ export function marketOffer(raw: any): MarketOffer {
 }
 
 export async function marketOffers(query = "") {
-  const rows: MarketOffer[] = [];
+  let rows: MarketOffer[] = [];
   let offset: number | null = 0;
-  while (offset !== null && rows.length < 1000) {
-    const page = await read(`${MARKET_DIRECTORY}/offers?q=${encodeURIComponent(query.trim().toLowerCase())}&offset=${offset}`);
-    if (!Array.isArray(page?.offers)) throw new Error("Invalid marketplace directory response.");
-    rows.push(...page.offers.map(marketOffer));
-    const next = page.nextOffset;
-    if (next !== null && (!Number.isSafeInteger(next) || next <= offset)) throw new Error("Invalid marketplace pagination.");
-    offset = next;
+  for (let pages = 0; offset !== null && pages < 40 && rows.length < 1000; pages++) {
+    try {
+      const page = await read(`${MARKET_DIRECTORY}/offers?q=${encodeURIComponent(query.trim().toLowerCase())}&offset=${offset}`);
+      if (!Array.isArray(page?.offers)) throw new Error("Invalid marketplace directory response.");
+      rows = mergeDotkOffers(rows, page.offers.map(marketOffer));
+      const next = page.nextOffset;
+      if (next !== null && (!Number.isSafeInteger(next) || next <= offset)) throw new Error("Invalid marketplace pagination.");
+      offset = next;
+    } catch (error) {
+      if (!rows.length) throw error;
+      return { offers: rows, complete: false };
+    }
   }
-  return rows;
+  return { offers: rows, complete: offset === null };
 }
 
 export async function savedOffers(seller?: string) {
@@ -90,14 +96,35 @@ export async function savedOffers(seller?: string) {
   const rows = Array.isArray(stored[STORAGE_KEY]) ? stored[STORAGE_KEY].map(marketOffer) : [];
   return seller ? rows.filter((offer: MarketOffer) => offer.terms.seller === seller) : rows;
 }
+let recoveryWrites: Promise<void> = Promise.resolve();
+function updateRecovery(offers: MarketOffer[], preserveExisting: boolean) {
+  const save = recoveryWrites.then(async () => {
+    const stored = await savedOffers();
+    const rows = preserveExisting ? mergeDotkOffers(stored, offers) : mergeDotkOffers(offers, stored);
+    if (JSON.stringify(rows) !== JSON.stringify(stored))
+      await chrome.storage.local.set({ [STORAGE_KEY]: rows });
+    return rows;
+  });
+  recoveryWrites = save.then(() => undefined, () => undefined);
+  return save;
+}
+
 export async function saveOffer(offer: MarketOffer) {
-  const clean = marketOffer(offer), rows = await savedOffers();
-  const next = rows.filter((row) => row.listingTxId !== clean.listingTxId);
-  next.push(clean);
-  await chrome.storage.local.set({ [STORAGE_KEY]: next });
+  const clean = marketOffer(offer);
+  await updateRecovery([clean], false);
   return clean;
 }
+
+export async function rememberSellerOffers(raw: unknown, seller: string) {
+  if (!Array.isArray(raw) || raw.length > 1000) throw new Error("Invalid listing recovery batch.");
+  const offers = raw.map(marketOffer);
+  if (offers.some(offer => offer.terms.seller !== seller))
+    throw new Error("Listing belongs to another wallet.");
+  return (await updateRecovery(offers, true)).filter(offer => offer.terms.seller === seller);
+}
+
 export async function publishOffer(offer: MarketOffer) {
+  requireDotkMarketWrites();
   const response = await fetch(`${MARKET_DIRECTORY}/offers`, { method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(marketOffer(offer)),
     signal: AbortSignal.timeout(25_000) });

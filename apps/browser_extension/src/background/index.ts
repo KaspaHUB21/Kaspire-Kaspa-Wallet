@@ -24,11 +24,13 @@ import {
   marketStatus,
   prepareMarketRequest,
   publishOffer,
+  rememberSellerOffers,
   saveOffer,
   savedOffers,
   verifiedMarketCells,
   verifyPreparedMarket,
 } from "./dotkMarket";
+import { isDotkMarketWrite, requireDotkMarketWrites } from "../shared/dotkMarketPolicy";
 import {
   formatRocketTokenRaw,
   mergeRocketTransaction,
@@ -420,6 +422,7 @@ async function walletCommand(
   progress: (stage: string) => void = () => {},
   operationSignal?: AbortSignal,
 ) {
+  if (isDotkMarketWrite(message.command)) requireDotkMarketWrites();
   await hydrateSession();
   const state = await loadState();
   await expireSessionIfNeeded(state);
@@ -757,6 +760,8 @@ async function walletCommand(
   }
   if (message.command === "dotkMarketSaved") {
     if (!state.selectedAddress) throw new Error("Select a wallet first.");
+    if (message.seller !== undefined && message.seller !== state.selectedAddress)
+      throw new Error("Account changed. Reload listings.");
     return savedOffers(state.selectedAddress);
   }
   if (message.command === "dotkMarketStatus") {
@@ -768,7 +773,6 @@ async function walletCommand(
     const offer = marketOffer(message.offer);
     if (offer.terms.seller !== state.selectedAddress) throw new Error("Select the selling wallet before restoring this listing.");
     await verifiedMarketCells(offer);
-    await verifiedMarketCells(offer);
     return saveOffer(offer);
   }
   if (message.command === "dotkMarketPublish") {
@@ -778,11 +782,9 @@ async function walletCommand(
     return true;
   }
   if (message.command === "dotkMarketRemember") {
-    if (!state.selectedAddress) throw new Error("Select a wallet first.");
-    const offer = marketOffer(message.offer);
-    if (offer.terms.seller !== state.selectedAddress) throw new Error("Listing belongs to another wallet.");
-    await saveOffer(offer);
-    return true;
+    if (state.network !== "mainnet" || !state.selectedAddress || message.seller !== state.selectedAddress)
+      throw new Error("Account or network changed. Reload listings.");
+    return rememberSellerOffers(message.offers, state.selectedAddress);
   }
   if (message.command === "prepareDotkMarket") {
     if (!sessionVault || !state.selectedAddress || state.network !== "mainnet") throw new Error("Unlock a Layer 1 signing wallet first.");
