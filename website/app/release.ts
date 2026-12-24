@@ -5,7 +5,7 @@ export const currentRelease = {
 } as const;
 
 export const iosRelease = {
-  version: "0.2.63",
+  version: "0.2.64",
 } as const;
 
 export const extensionRelease = {
