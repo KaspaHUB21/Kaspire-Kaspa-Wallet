@@ -54,6 +54,14 @@ class ZkasSession extends ChangeNotifier {
       checkedBalance ? int.tryParse('${status?['balance_sompi']}') : null;
   int? get spendable =>
       checkedBalance ? int.tryParse('${status?['spendable_sompi']}') : null;
+  BigInt? get pendingChange => _checkedAmount('pending_change_sompi');
+  BigInt? get maturing => _checkedAmount('maturing_sompi');
+
+  BigInt? _checkedAmount(String field) {
+    if (!checkedBalance) return null;
+    final value = BigInt.tryParse('${status?[field]}');
+    return value == null || value.isNegative ? null : value;
+  }
 
   bool get checkpointBlocked =>
       status?['has_wallet'] == true &&
@@ -226,7 +234,7 @@ class ZkasSession extends ChangeNotifier {
         return '$mode · Ready to send\nOptimizing first payment$progress';
       }
       if (spendable == 0 &&
-          (int.tryParse('${snapshot['maturing_sompi']}') ?? 0) > 0) {
+          (maturing ?? BigInt.zero) > BigInt.zero) {
         return '$mode · Waiting for funds to mature…';
       }
       if (spendable == null || (!sendReady && spendable! > 0)) {
@@ -413,6 +421,69 @@ class ZkasSession extends ChangeNotifier {
     _activityTick?.cancel();
     unawaited(_leave());
     super.dispose();
+  }
+}
+
+/// Keep unsettled change and anchor-maturing funds out of the spendable amount.
+/// All values come from the same verified local daemon snapshot.
+class ZkasBalanceBreakdown extends StatelessWidget {
+  const ZkasBalanceBreakdown({
+    super.key,
+    required this.session,
+    required this.hideAmounts,
+  });
+
+  final ZkasSession session;
+  final bool hideAmounts;
+
+  @override
+  Widget build(BuildContext context) {
+    final spendable = session.spendable;
+    if (spendable == null) return const SizedBox.shrink();
+    final maturing = session.maturing ?? BigInt.zero;
+    final change = session.pendingChange ?? BigInt.zero;
+    final colors = Theme.of(context).colorScheme;
+    Widget entry(String label, Object amount) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Text(label)),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            hideAmounts ? '••••••' : zkasAmount(amount),
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: colors.outlineVariant),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              entry('Available to send', spendable),
+              if (change > BigInt.zero) ...[
+                const SizedBox(height: 8),
+                entry('Pending change', change),
+              ],
+              if (maturing > BigInt.zero) ...[
+                const SizedBox(height: 8),
+                entry('Waiting to mature', maturing),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

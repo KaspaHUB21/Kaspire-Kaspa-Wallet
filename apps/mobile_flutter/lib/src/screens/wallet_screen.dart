@@ -519,6 +519,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 balanceDetail: session.dashboardSyncLabel,
               ),
             ),
+            ZkasBalanceBreakdown(session: session, hideAmounts: hideAmounts),
             if (session.showSyncActivity) ...[
               const SizedBox(height: 12),
               Padding(

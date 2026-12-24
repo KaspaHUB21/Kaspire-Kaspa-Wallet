@@ -49,6 +49,7 @@ internal object ZkasEngineResponses {
     fun usableForSend(value: JSONObject): Boolean = value.isNull("error") &&
         value.optBoolean("has_wallet") && value.optBoolean("node_connected") &&
         value.optBoolean("synced") && value.optBoolean("spend_ready") &&
+        value.optString("keys_in_engine") == "viewing" &&
         !value.optBoolean("loading", true) && !value.optBoolean("missing_history", true)
 
     fun checkpointBlocked(value: JSONObject): Boolean =
@@ -444,7 +445,9 @@ internal object ZkasAndroid {
         val requestId = UUID.randomUUID().toString()
         val plan = call(context, token, "/api/wallet/prepare", JSONObject()
             .put("fvk_hex", keys.fvk).put("to", recipient).put("amount_sompi", amount)
-            .put("request_id", requestId).put("allow_partial", false))
+            // This flow sends without a memo. Match the exact value the native
+            // memo-aware signer passes to verify_and_sign_payment_with_memo.
+            .put("memo", "").put("request_id", requestId).put("allow_partial", false))
         val fee = plan.getString("fee_sompi_exact")
         check(fee.toLongOrNull()?.let { it in 1..MAX_FEE } == true && plan.getString("amount_sompi_exact") == amount &&
             plan.getString("remaining_sompi_exact") == "0" && plan.optBoolean("fast_path")) { "The prepared ZKAS amount, fee or wallet changed." }
@@ -492,6 +495,9 @@ internal object ZkasAndroid {
             check(prefs.edit().putString("last_${plan.token}", txid).remove(key).commit()) {
                 "The local payment record could not be updated. Do not repeat this payment."
             }
+            // Prompt a checkpoint of the parked inputs even if the scan did not
+            // advance. A checkpoint failure does not invalidate this broadcast.
+            runCatching { call(context, plan.token, "/api/checkpoint", JSONObject()) }
             return JSONObject().put("txid", txid).toString()
         } finally {
             synchronized(this) { submitting = false; stopIfIdle() }

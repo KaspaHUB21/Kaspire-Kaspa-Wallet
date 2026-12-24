@@ -1,0 +1,141 @@
+diff --git a/zkas-walletd/src/lib.rs b/zkas-walletd/src/lib.rs
+index c586350..9679f08 100644
+--- a/zkas-walletd/src/lib.rs
++++ b/zkas-walletd/src/lib.rs
+@@ -3378,10 +3378,25 @@ fn write_known(dir: &str, token: &str, bytes: &[u8]) {
+ fn read_known(dir: &str, token: &str, db: &mut WalletDb) {
+     let Ok(bytes) = std::fs::read(known_path(dir, token)) else { return };
+     for k in kaspa_shielded_core::walletdb::decode_known_details(&bytes) {
++        restore_pending_change(db, &k);
+         db.note_known(k);
+     }
+ }
+ 
++// The checkpoint already contains the parked notes, and its known-details sidecar
++// has the exact payees and fee of the submitted transaction. Rebuild the
++// display-only change using these two records, without changing either format.
++// note_pending_outflow only publishes change for a txid that is still parked.
++fn restore_pending_change(db: &mut WalletDb, known: &KnownDetails) {
++    let (Some(txid), Some(sent)) = (known.txid, &known.sent) else { return };
++    if txid == [0; 32] || sent.payees.is_empty() {
++        return;
++    }
++    if let Some(outflow) = sent.payees.iter().try_fold(sent.fee, |sum, credit| sum.checked_add(credit.value)) {
++        db.note_pending_outflow(txid, outflow);
++    }
++}
++
+ impl CheckpointParts {
+     /// Total encoded length — what the single buffer used to be.
+     fn len(&self) -> usize {
+@@ -21015,6 +21030,8 @@ fn cors_layer(origins: Vec<HeaderValue>, private_network: bool) -> tower_http::c
+ /// loading and not synced. No node, no wallet in memory yet; nothing that is not on disk.
+ fn early_status(network: &str, allow_default: bool, dir: &str, snaps: &HashMap<String, StatusSnap>, headers: &HeaderMap) -> Json<StatusResp> {
+     let mut resp = status_base(network, false, 0);
++    resp.loading = true;
++    resp.loading_reason = Some("starting");
+     if let Ok(token) = token_from(headers, allow_default)
+         && wallet_exists(dir, &token)
+     {
+@@ -21033,7 +21050,19 @@ fn early_status(network: &str, allow_default: bool, dir: &str, snaps: &HashMap<S
+     Json(resp)
+ }
+ 
+-pub async fn serve(cfg: Config, mut shutdown: tokio::sync::oneshot::Receiver<()>) -> Result<(), String> {
++pub async fn serve(cfg: Config, shutdown: tokio::sync::oneshot::Receiver<()>) -> Result<(), String> {
++    serve_with_listener(cfg, shutdown, None).await
++}
++
++/// Kaspire reserves its authenticated loopback listener before handing a port
++/// to Android. The same socket serves the startup and the full router.
++pub async fn serve_with_listener(cfg: Config, mut shutdown: tokio::sync::oneshot::Receiver<()>, reserved: Option<std::net::TcpListener>) -> Result<(), String> {
++    if let Some(listener) = &reserved {
++        if !cfg.listen.ip().is_loopback() || cfg.tls.is_some() ||
++            cfg.require_bearer.is_none() || listener.local_addr().ok() != Some(cfg.listen) {
++            return Err("Reserved listener requires matching authenticated loopback configuration".into());
++        }
++    }
+     alloc_tune::at_start();
+     let listen = cfg.listen;
+     LISTENS_LOOPBACK_ONLY.store(listen.ip().is_loopback(), std::sync::atomic::Ordering::Relaxed);
+@@ -21063,7 +21092,9 @@ pub async fn serve(cfg: Config, mut shutdown: tokio::sync::oneshot::Receiver<()>
+     // running"). Until the full router is ready a start-up router answers `/health` and
+     // `/api/status` from the wallet's saved status (loading, never synced) and 503 elsewhere;
+     // then it stops accepting and the full router takes over the same socket.
+-    let early_listener = if cfg.tls.is_none() && cfg.require_bearer.is_none() {
++    let early_listener = if let Some(listener) = reserved {
++        Some(listener)
++    } else if cfg.tls.is_none() && cfg.require_bearer.is_none() {
+         let l = std::net::TcpListener::bind(listen).map_err(|e| format!("failed to bind {listen}: {e}"))?;
+         l.set_nonblocking(true).map_err(|e| format!("listener {listen}: {e}"))?;
+         Some(l)
+@@ -21088,6 +21119,12 @@ pub async fn serve(cfg: Config, mut shutdown: tokio::sync::oneshot::Receiver<()>
+                     (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "1")], Json(serde_json::json!({ "error": "the wallet engine is starting; retry in a moment" })))
+                 })
+                 .layer(cors_layer(parse_origins(&cfg.allow_origin), false));
++            let router = match cfg.require_bearer.clone() {
++                Some(secret) => router.layer(axum::middleware::from_fn_with_state(
++                    std::sync::Arc::new(secret), bearer_guard,
++                )),
++                None => router,
++            };
+             log::info!("zkas-walletd answering status on http://{listen} while it starts");
+             Some(tokio::spawn(async move {
+                 let _ = axum::serve(tl, router).with_graceful_shutdown(async move { let _ = early_stop_rx.await; }).await;
+@@ -21889,7 +21926,7 @@ async fn flush_checkpoints(state: &Arc<AppState>, only: Option<&str>, throttle:
+             set.spawn(async move {
+                 let _permit = sem.acquire_owned().await.ok()?;
+                 let mut e = w.lock().await;
+-                if !e.checkpoint_allowed() || e.saved_scanned == e.scanned {
++                if !e.checkpoint_allowed() || (e.saved_scanned == e.scanned && !e.force_checkpoint) {
+                     return None;
+                 }
+                 let advanced = e.scanned.saturating_sub(e.saved_scanned);
+@@ -21919,7 +21956,7 @@ async fn flush_checkpoints(state: &Arc<AppState>, only: Option<&str>, throttle:
+     }
+     for (token, w) in resident {
+         let mut e = w.lock().await;
+-        if !e.checkpoint_allowed() || e.saved_scanned == e.scanned {
++        if !e.checkpoint_allowed() || (e.saved_scanned == e.scanned && !e.force_checkpoint) {
+             continue;
+         }
+         // Throttled per REQUEST, not per write: the periodic save a few seconds earlier used to
+@@ -21997,7 +22034,7 @@ async fn checkpoint(
+                     blocks = blocks.max(1);
+                     break;
+                 }
+-                if e.saved_scanned == e.scanned || !e.checkpoint_allowed() {
++                if (e.saved_scanned == e.scanned && !e.force_checkpoint) || !e.checkpoint_allowed() {
+                     break;
+                 }
+             }
+@@ -22322,6 +22359,29 @@ mod checkpoint_key_binding_tests {
+         save_checkpoint(dir, token, genesis, low, 1000, db, &VecDeque::new(), &HashMap::new(), 0, 0)
+     }
+ 
++    #[test]
++    fn own_pending_change_survives_reload_without_becoming_balance() {
++        let (dir, genesis, low, fvk, other, mut db) = fixture("pending-change");
++        let txid = [0x67; 32];
++        let recipient = WalletDb::from_fvk(&other).unwrap().my_address_bytes();
++        let position = db.notes()[0].position;
++        db.mark_spent(position, txid, 100);
++        db.note_known(known_send([0x42; 32], txid, 100, &[
++            kaspa_shielded_core::walletdb::Credit { recipient, value: 500_000, memo: Vec::new() },
++        ]));
++        save(&dir, "t", &genesis, &low, &db).unwrap();
++        let (mut restored, ..) = load_checkpoint(&dir, "t", WalletKey::Fvk(fvk), &genesis, None).unwrap();
++        assert_eq!(restored.pending_change(), 4_499_900);
++        assert_eq!(restored.balance(), 0);
++        restored.reclaim_expired(5_000, 3_600);
++        assert_eq!(restored.pending_change(), 0);
++        assert_eq!(restored.balance(), 5_000_000);
++        save(&dir, "t", &genesis, &low, &restored).unwrap();
++        let (restored, ..) = load_checkpoint(&dir, "t", WalletKey::Fvk(fvk), &genesis, None).unwrap();
++        assert_eq!(restored.pending_change(), 0);
++        assert_eq!(restored.balance(), 5_000_000);
++    }
++
+     #[test]
+     fn stale_writer_cannot_resurrect_after_rekey() {
+         let (dir, genesis, low, fvk_a, fvk_b, db_a) = fixture("stale");

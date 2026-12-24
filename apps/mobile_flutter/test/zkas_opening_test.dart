@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasvault_wallet/src/screens/zkas_session.dart';
 import 'package:kasvault_wallet/src/services/native_security.dart';
@@ -24,6 +25,64 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  testWidgets('restored change is shown separately and respects amount privacy', (
+    tester,
+  ) async {
+    final session = ZkasSession('selected', NativeSecurity());
+    addTearDown(session.dispose);
+    session
+      ..address = fixture.address
+      ..status = {
+        ..._ready(),
+        'balance_sompi': '125000000',
+        'spendable_sompi': '125000000',
+        'pending_change_sompi': '4999999999999',
+        'pending_in_sompi': '500000000000',
+        'fast_sync': true,
+      };
+    Future<void> render({bool hidden = false}) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 280,
+              child: ZkasBalanceBreakdown(
+                session: session,
+                hideAmounts: hidden,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await render();
+    expect(session.balance, 125000000);
+    expect(session.spendable, 125000000);
+    expect(find.text('Available to send'), findsOneWidget);
+    expect(find.text('1.25 ZKAS'), findsOneWidget);
+    expect(find.text('Pending change'), findsOneWidget);
+    expect(find.text('49999.99999999 ZKAS'), findsOneWidget);
+    expect(find.text('5000 ZKAS'), findsNothing);
+    await render(hidden: true);
+    expect(find.text('49999.99999999 ZKAS'), findsNothing);
+    expect(find.text('••••••'), findsNWidgets(2));
+    session.status = {
+      ...session.status!,
+      'pending_change_sompi': '0',
+      'maturing_sompi': '4999999999999',
+      'balance_sompi': '5000124999999',
+    };
+    await render();
+    expect(find.text('Pending change'), findsNothing);
+    expect(find.text('Waiting to mature'), findsOneWidget);
+    expect(find.text('1.25 ZKAS'), findsOneWidget);
+    session.status!['synced'] = false;
+    await render();
+    expect(find.text('Available to send'), findsNothing);
+    expect(find.text('49999.99999999 ZKAS'), findsNothing);
+  });
 
   test('startup, waiting for node, and checkpoint load are not balance or key errors', () async {
     var status = <String, dynamic>{
