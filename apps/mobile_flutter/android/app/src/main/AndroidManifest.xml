@@ -16,6 +16,7 @@
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/kaspire_network_security"
         android:enableOnBackInvokedCallback="true"
         android:supportsRtl="true">
         <activity
@@ -54,6 +55,8 @@
             </intent-filter>
         </activity>
         <meta-data android:name="flutterEmbedding" android:value="2" />
+        <service android:name=".ZkasSyncJob" android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"

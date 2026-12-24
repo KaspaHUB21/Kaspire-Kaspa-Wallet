@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../kaspa_address.dart';
 
-enum KaspaNetwork { mainnet, tn10, kasplex, igra }
+enum KaspaNetwork { mainnet, tn10, kasplex, igra, zkas }
 
 class NetworkSettings {
   static const publicKaspaRestUrl = 'https://kaspire.kaslab.space/api';
@@ -23,7 +23,8 @@ class NetworkSettings {
   static bool get isEvm =>
       network.value == KaspaNetwork.kasplex ||
       network.value == KaspaNetwork.igra;
-  static bool get isKaspa => !isEvm;
+  static bool get isZkas => network.value == KaspaNetwork.zkas;
+  static bool get isKaspa => !isEvm && !isZkas;
   static String get kaspaRestUrl => isTestnet ? tn10RestUrl : _mainnetRestUrl;
   static String get publicKaspaFallbackRestUrl =>
       isTestnet ? tn10RestUrl : mainnetFallbackRestUrl;
@@ -32,12 +33,14 @@ class NetworkSettings {
     KaspaNetwork.tn10 => 'TN10',
     KaspaNetwork.kasplex => 'KASPLEX',
     KaspaNetwork.igra => 'IGRA',
+    KaspaNetwork.zkas => 'ZKAS',
   };
   static String get displayName => switch (network.value) {
     KaspaNetwork.mainnet => 'Kaspa Layer 1',
     KaspaNetwork.tn10 => 'Kaspa Testnet 10',
     KaspaNetwork.kasplex => 'Kasplex zkEVM Mainnet',
     KaspaNetwork.igra => 'Igra Network',
+    KaspaNetwork.zkas => 'ZKAS Mainnet',
   };
   static String get addressPrefix => isTestnet ? 'kaspatest' : 'kaspa';
 
@@ -90,8 +93,6 @@ class NetworkSettings {
   static Future<void> setNetwork(KaspaNetwork value) {
     if (network.value == value) return _networkWrites;
     final revision = ++_selectionRevision;
-    // Queue the preference before notifying listeners. A later selection
-    // always persists after this one, even if it happens during a rebuild.
     final write = _networkWrites
         .then((_) async {
           final preferences = await SharedPreferences.getInstance();

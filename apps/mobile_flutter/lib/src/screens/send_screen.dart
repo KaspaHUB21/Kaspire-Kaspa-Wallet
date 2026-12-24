@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../widgets/hub21_material.dart';
 import '../widgets/transaction_fact_row.dart';
+
 import 'package:flutter/services.dart';
 
 import '../models/asset_send_intent.dart';
@@ -21,6 +23,10 @@ import 'asset_send_screen.dart';
 import 'qr_scanner_screen.dart';
 import 'address_book_screen.dart';
 import 'kron_dex_screen.dart';
+import 'zkas_session.dart';
+import 'zkas_explorer_screen.dart';
+import '../kaspa_address.dart';
+import '../services/zkas_amount.dart';
 
 class SendScreen extends StatefulWidget {
   const SendScreen({
@@ -28,10 +34,12 @@ class SendScreen extends StatefulWidget {
     required this.address,
     required this.onDone,
     this.initialAsset,
+    this.zkas,
   });
   final String address;
   final VoidCallback onDone;
   final AssetSendIntent? initialAsset;
+  final ZkasSession? zkas;
 
   @override
   State<SendScreen> createState() => _SendScreenState();
@@ -40,39 +48,50 @@ class SendScreen extends StatefulWidget {
 class _SendScreenState extends State<SendScreen> {
   @override
   Widget build(BuildContext context) => DefaultTabController(
-        length: 2,
-        initialIndex: widget.initialAsset == null ? 0 : 1,
-        child: Column(
-          children: [
-            const SafeArea(
-              bottom: false,
-              child: Hub21Readable(
-                  padding: EdgeInsets.zero,
-                  child: TabBar(tabs: [Tab(text: 'KAS'), Tab(text: 'ASSETS')])),
+    length: widget.zkas == null ? 2 : 1,
+    initialIndex: widget.zkas != null || widget.initialAsset == null ? 0 : 1,
+    child: Column(
+      children: [
+        SafeArea(
+          bottom: false,
+          child: Hub21Readable(
+            padding: EdgeInsets.zero,
+            child: TabBar(
+              tabs: widget.zkas == null
+                  ? const [Tab(text: 'KAS'), Tab(text: 'ASSETS')]
+                  : const [Tab(text: 'ZKAS')],
             ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  _KasSendPanel(address: widget.address, onDone: widget.onDone),
-                  NetworkSettings.isTestnet
-                      ? _TestnetAssetsUnavailable(address: widget.address)
-                      : AssetSendScreen(
-                          address: widget.address,
-                          onDone: widget.onDone,
-                          initialAsset: widget.initialAsset,
-                        ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
-      );
+        Expanded(
+          child: TabBarView(
+            children: [
+              _KasSendPanel(
+                address: widget.address,
+                onDone: widget.onDone,
+                zkas: widget.zkas,
+              ),
+              if (widget.zkas == null)
+                NetworkSettings.isTestnet
+                    ? _TestnetAssetsUnavailable(address: widget.address)
+                    : AssetSendScreen(
+                        address: widget.address,
+                        onDone: widget.onDone,
+                        initialAsset: widget.initialAsset,
+                      ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _KasSendPanel extends StatefulWidget {
-  const _KasSendPanel({required this.address, required this.onDone});
+  const _KasSendPanel({required this.address, required this.onDone, this.zkas});
   final String address;
   final VoidCallback onDone;
+  final ZkasSession? zkas;
   @override
   State<_KasSendPanel> createState() => _KasSendPanelState();
 }
@@ -88,12 +107,16 @@ class _KasSendPanelState extends State<_KasSendPanel> {
   _PaymentReceipt? _receipt;
   bool _working = false;
   bool _sendAll = false;
-  late final Future<HdAccountScope> _account =
-      HdAccountService().resolve(widget.address);
+  String get _symbol => widget.zkas == null ? 'KAS' : 'ZKAS';
+  late final Future<HdAccountScope> _account = HdAccountService().resolve(
+    widget.address,
+  );
   late final Future<WalletSnapshot> _wallet = _account.then((account) {
     final balance = _api.loadBalanceSompiForAddresses(account.networkAddresses);
-    return _api.loadWalletBalance(account.primaryAddress,
-        balanceSompi: balance);
+    return _api.loadWalletBalance(
+      account.primaryAddress,
+      balanceSompi: balance,
+    );
   });
 
   @override
@@ -115,10 +138,15 @@ class _KasSendPanelState extends State<_KasSendPanel> {
 
   Future<void> _scanPayment() async {
     final value = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const QrScannerScreen()),
+      MaterialPageRoute(
+        builder: (_) => QrScannerScreen(zkas: widget.zkas != null),
+      ),
     );
-    if (value == null) return;
-    final request = KaspaPaymentRequest.tryParse(value);
+    if (value == null || !mounted) return;
+    final request = KaspaPaymentRequest.tryParse(
+      value,
+      zkas: widget.zkas != null,
+    );
     if (request == null) return;
     setState(() {
       _recipient.text = request.address;
@@ -132,13 +160,18 @@ class _KasSendPanelState extends State<_KasSendPanel> {
   Future<void> _chooseContact() async {
     final address = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) => const AddressBookScreen(selectAddress: true),
+        builder: (_) => AddressBookScreen(
+          selectAddress: true,
+          zkas: widget.zkas != null,
+          zkasOwnAddress: widget.zkas?.address,
+        ),
       ),
     );
-    if (address != null) _recipient.text = address;
+    if (address != null && mounted) _recipient.text = address;
   }
 
   Future<void> _review() async {
+    if (widget.zkas case final session?) return _reviewZkas(session);
     final paymentRequest = KaspaPaymentRequest.tryParse(_recipient.text);
     if (paymentRequest?.amount != null && _amount.text.trim().isEmpty) {
       _amount.text = paymentRequest!.amount!;
@@ -178,13 +211,10 @@ class _KasSendPanelState extends State<_KasSendPanel> {
     }
     final account = await _account;
     if (!await _security.hasNativeWalletFor(account.primaryAddress)) {
-      setState(
-        () {
-          _working = false;
-          _error =
-              'This is a watch-only address. Import or create the matching native wallet first.';
-        },
-      );
+      setState(() {
+        _working = false;
+        _error = 'This is a watch-only address. Import or create the matching native wallet first.';
+      });
       return;
     }
     String? trackedTransactionId;
@@ -265,8 +295,96 @@ class _KasSendPanelState extends State<_KasSendPanel> {
     }
   }
 
+  Future<void> _reviewZkas(ZkasSession session) async {
+    if (_working) return;
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      if (!session.sendReady || session.address == null)
+        throw StateError(session.syncLabel);
+      final request = KaspaPaymentRequest.tryParse(_recipient.text, zkas: true);
+      final input = request?.address ?? _recipient.text.trim();
+      if (!isZkasMainnetAddress(input))
+        throw StateError('Enter a valid ZKAS Mainnet address.');
+      final recipient = input.toLowerCase();
+      if (request?.amount != null && _amount.text.trim().isEmpty)
+        _amount.text = request!.amount!;
+      final amount = zkasParseAmount(_amount.text)?.toInt();
+      if (amount == null)
+        throw StateError('Enter an amount with no more than 8 decimal places.');
+      if (AppSettings.recipientAllowlist.value &&
+          !await _preferences.isAddressBookRecipient(recipient)) {
+        throw StateError(
+          'This recipient is not in your address book. Add it first or disable the recipient allowlist.',
+        );
+      }
+      final sender = session.address!;
+      final prepared = await _security.zkasPrepare(
+        session.walletAddress,
+        recipient,
+        '$amount',
+      );
+      final hash = prepared['reviewHash'];
+      final fee = int.tryParse('${prepared['fee']}');
+      if (hash is! String ||
+          !zkasHash.hasMatch(hash) ||
+          prepared['recipient'] != recipient ||
+          prepared['amount'] != '$amount' ||
+          fee == null ||
+          fee <= 0 ||
+          fee > zkasMaxFeeSompi) {
+        throw StateError(
+          'The prepared ZKAS payment does not match your request.',
+        );
+      }
+      if (!mounted) return;
+      final approved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _ConfirmPayment(
+          recipient: recipient,
+          zkasReview: (amount: amount, fee: fee, hash: hash),
+        ),
+      );
+      if (approved != true || !mounted) return;
+      final result = await _security.zkasSubmit(session.walletAddress, hash);
+      final id = result['txid'];
+      if (id is! String || !zkasHash.hasMatch(id))
+        throw StateError(
+          'ZKAS broadcast outcome is unknown. Do not repeat this payment.',
+        );
+      if (!mounted) return;
+      setState(
+        () => _receipt = _PaymentReceipt(
+          transactionId: id,
+          sender: sender,
+          recipient: recipient,
+          amountSompi: amount,
+          feeSompi: fee,
+          sentAt: DateTime.now(),
+          symbol: 'ZKAS',
+        ),
+      );
+      _recipient.clear();
+      _amount.clear();
+      await session.refresh();
+    } catch (e) {
+      if (mounted)
+        setState(
+          () => _error = e is PlatformException
+              ? e.message ?? 'ZKAS payment is unavailable.'
+              : e.toString().replaceFirst('Bad state: ', ''),
+        );
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final session = widget.zkas;
     final receipt = _receipt;
     if (receipt != null) {
       return _PaymentSuccess(
@@ -283,27 +401,33 @@ class _KasSendPanelState extends State<_KasSendPanel> {
         children: [
           const SizedBox(height: 8),
           Hub21Readable(
-              child: Text(
-            displayLabel('SEND KAS'),
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -.8,
+            child: Text(
+              displayLabel('SEND $_symbol'),
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -.8,
+              ),
             ),
-          )),
+          ),
           const SizedBox(height: 8),
           Hub21Readable(
-              child: const Text(
-            'The native Rust core independently verifies UTXOs, outputs, change, fee and the approved review hash.',
-            style: TextStyle(color: KasVaultTheme.muted, height: 1.4),
-          )),
+            child: Text(
+              session == null
+                  ? 'The native Rust core independently verifies UTXOs, outputs, change, fee and the approved review hash.'
+                  : 'The native Rust core independently verifies the shielded recipient, amount, fee and approved payment.',
+              style: const TextStyle(color: KasVaultTheme.muted, height: 1.4),
+            ),
+          ),
           const SizedBox(height: 28),
           TextField(
             controller: _recipient,
             autocorrect: false,
             enableSuggestions: false,
             decoration: InputDecoration(
-              labelText: 'Address / KNS / .k name',
+              labelText: session == null
+                  ? 'Address / KNS / .k name'
+                  : 'ZKAS address',
               hintText: 'Long press to paste',
               suffixIcon: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -332,68 +456,80 @@ class _KasSendPanelState extends State<_KasSendPanel> {
                   onChanged: (_) {
                     if (_sendAll) setState(() => _sendAll = false);
                   },
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   inputFormatters: [DecimalInputFormatter(decimalPlaces: 8)],
                   decoration: InputDecoration(
                     labelText: 'Amount',
                     hintText: _sendAll ? 'Entire spendable balance' : '0.00',
-                    suffixText: 'KAS',
+                    suffixText: _symbol,
                   ),
                 ),
               ),
               const SizedBox(width: 10),
               OutlinedButton(
-                onPressed: () async {
-                  if (_sendAll) {
-                    setState(() {
-                      _sendAll = false;
-                      _amount.clear();
-                    });
-                    return;
-                  }
-                  try {
-                    final wallet = await _wallet;
-                    if (!mounted) return;
-                    setState(() {
-                      _sendAll = true;
-                      _amount.text = formatEnglishNumber(
-                        wallet.balanceKas,
-                        decimals: 8,
-                        trimTrailingZeros: true,
-                      );
-                    });
-                  } catch (error) {
-                    if (mounted) setState(() => _error = '$error');
-                  }
-                },
+                onPressed: session != null && !session.sendReady
+                    ? null
+                    : () async {
+                        if (session != null) {
+                          final max =
+                              (session.spendable ?? 0) - zkasMaxFeeSompi;
+                          if (max > 0) {
+                            setState(() {
+                              _amount.text = formatSompi(max)
+                                  .replaceAll(',', '');
+                              _error = null;
+                            });
+                          } else {
+                            setState(
+                              () => _error = 'The available balance is below the Max fee reserve. Enter a smaller manual amount to review its exact fee.',
+                            );
+                          }
+                          return;
+                        }
+                        if (_sendAll) {
+                          setState(() {
+                            _sendAll = false;
+                            _amount.clear();
+                          });
+                          return;
+                        }
+                        try {
+                          final wallet = await _wallet;
+                          if (!mounted) return;
+                          setState(() {
+                            _sendAll = true;
+                            _amount.text = formatEnglishNumber(
+                              wallet.balanceKas,
+                              decimals: 8,
+                              trimTrailingZeros: true,
+                            );
+                          });
+                        } catch (error) {
+                          if (mounted) setState(() => _error = '$error');
+                        }
+                      },
                 child: Text(buttonLabel(_sendAll ? 'CANCEL' : 'MAX')),
               ),
             ],
           ),
           const SizedBox(height: 5),
-          FutureBuilder<WalletSnapshot>(
-            future: _wallet,
-            builder: (context, snapshot) => Hub21Readable(
-                child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Available',
-                  style: TextStyle(color: KasVaultTheme.muted, fontSize: 12),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                    child: Text(
-                  snapshot.hasData
-                      ? '${formatEnglishNumber(snapshot.data!.balanceKas, decimals: 8, trimTrailingZeros: true)} KAS'
-                      : '— KAS',
-                  style: const TextStyle(fontSize: 12),
-                  textAlign: TextAlign.right,
-                )),
-              ],
-            )),
-          ),
+          if (session != null)
+            _available(
+              session.spendable == null
+                  ? '— ZKAS'
+                  : '${formatSompi(session.spendable!)} ZKAS',
+            )
+          else
+            FutureBuilder<WalletSnapshot>(
+              future: _wallet,
+              builder: (context, snapshot) => _available(
+                snapshot.hasData
+                    ? '${formatEnglishNumber(snapshot.data!.balanceKas, decimals: 8, trimTrailingZeros: true)} KAS'
+                    : '— KAS',
+              ),
+            ),
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(17),
@@ -410,21 +546,33 @@ class _KasSendPanelState extends State<_KasSendPanel> {
                 const SizedBox(height: 12),
                 const _SendFact(label: 'Fee', value: 'Live node estimate'),
                 const SizedBox(height: 12),
-                const _SendFact(label: 'Signer', value: 'Rusty Kaspa v2.1.0'),
+                _SendFact(
+                  label: 'Signer',
+                  value: session == null
+                      ? 'Rusty Kaspa v2.1.0'
+                      : 'Local ZKAS signer',
+                ),
               ],
             ),
           ),
-          if (_error != null)
+          if (_error != null || (session != null && !session.sendReady))
             Padding(
               padding: const EdgeInsets.only(top: 16),
               child: Text(
-                _error!,
+                _error ??
+                    (session!.status?['broadcastUnknown'] == true
+                        ? 'The previous ZKAS broadcast is unresolved. Do not repeat that payment.'
+                        : session.checkedBalance && session.spendable == 0
+                        ? 'No spendable ZKAS available.'
+                        : session.syncLabel),
                 style: const TextStyle(color: Color(0xFFFF8A65), height: 1.35),
               ),
             ),
           const SizedBox(height: 20),
           FilledButton.icon(
-            onPressed: _working ? null : _review,
+            onPressed: _working || (session != null && !session.sendReady)
+                ? null
+                : _review,
             icon: _working
                 ? const SizedBox(
                     width: 18,
@@ -432,9 +580,9 @@ class _KasSendPanelState extends State<_KasSendPanel> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.shield_outlined),
-            label: Text(buttonLabel(
-              _working ? 'PREPARING…' : 'REVIEW TRANSACTION',
-            )),
+            label: Text(
+              buttonLabel(_working ? 'PREPARING…' : 'REVIEW TRANSACTION'),
+            ),
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(58),
               backgroundColor: KasVaultTheme.mint,
@@ -444,17 +592,40 @@ class _KasSendPanelState extends State<_KasSendPanel> {
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          Hub21Readable(
-              child: const Text(
-            'For the first Mainnet test, send the smallest practical amount to an address you control.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: KasVaultTheme.muted, fontSize: 12),
-          )),
+          if (session == null) ...[
+            const SizedBox(height: 14),
+            const Hub21Readable(
+              child: Text(
+                'For the first Mainnet test, send the smallest practical amount to an address you control.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: KasVaultTheme.muted, fontSize: 12),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
+
+  Widget _available(String balance) => Hub21Readable(
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        const Text(
+          'Available',
+          style: TextStyle(color: KasVaultTheme.muted, fontSize: 12),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            balance,
+            style: const TextStyle(fontSize: 12),
+            textAlign: TextAlign.right,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _TestnetAssetsUnavailable extends StatelessWidget {
@@ -463,26 +634,31 @@ class _TestnetAssetsUnavailable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text(
-              'New TN10 swaps are available in K-Agora. Existing Mainnet assets remain unchanged.',
-              textAlign: TextAlign.center,
+    child: Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'New TN10 swaps are available in K-Agora. Existing Mainnet assets remain unchanged.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => DexSelectionScreen(
+                  address: NetworkSettings.addressForNetwork(address),
+                ),
+              ),
             ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                          builder: (_) => DexSelectionScreen(
-                              address:
-                                  NetworkSettings.addressForNetwork(address))),
-                    ),
-                icon: const Icon(Icons.rocket_launch_rounded),
-                label: const Text('Open K-Agora'))
-          ]),
-        ),
-      );
+            icon: const Icon(Icons.rocket_launch_rounded),
+            label: const Text('Open K-Agora'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _PaymentReceipt {
@@ -492,11 +668,12 @@ class _PaymentReceipt {
     required this.recipient,
     required this.amountSompi,
     required this.feeSompi,
-    required this.changeSompi,
-    required this.mass,
-    required this.inputCount,
-    required this.outputCount,
+    this.changeSompi,
+    this.mass,
+    this.inputCount,
+    this.outputCount,
     required this.sentAt,
+    this.symbol = 'KAS',
   });
 
   final String transactionId;
@@ -504,13 +681,12 @@ class _PaymentReceipt {
   final String recipient;
   final int amountSompi;
   final int feeSompi;
-  final int changeSompi;
-  final int mass;
-  final int inputCount;
-  final int outputCount;
+  final int? changeSompi, mass, inputCount, outputCount;
   final DateTime sentAt;
+  final String symbol;
 
-  String kas(int sompi) => formatSompi(sompi);
+  String money(int sompi) =>
+      symbol == 'ZKAS' ? zkasAmount(sompi) : '${formatSompi(sompi)} KAS';
 }
 
 class _PaymentSuccess extends StatelessWidget {
@@ -520,116 +696,123 @@ class _PaymentSuccess extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 28, 20, 32),
-          children: [
-            Center(
-              child: CircleAvatar(
-                radius: 38,
-                backgroundColor: KasVaultTheme.mint.withValues(alpha: .13),
-                child: Icon(
-                  Icons.check_rounded,
-                  size: 48,
-                  color: KasVaultTheme.mint,
+    child: ListView(
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 32),
+      children: [
+        Center(
+          child: CircleAvatar(
+            radius: 38,
+            backgroundColor: KasVaultTheme.mint.withValues(alpha: .13),
+            child: Icon(
+              Icons.check_rounded,
+              size: 48,
+              color: KasVaultTheme.mint,
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          'Payment Sent',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          'Broadcast accepted by the ${NetworkSettings.displayName} node',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: KasVaultTheme.mint),
+        ),
+        const SizedBox(height: 26),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: KasVaultTheme.isDecorative
+              ? kaspireDecorativeDecoration(radius: 18, rim: 2.5)
+              : BoxDecoration(
+                  color: KasVaultTheme.panel,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: KasVaultTheme.mint.withValues(alpha: .4),
+                  ),
                 ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _ReceiptAddress('FROM WALLET', receipt.sender),
+              const Divider(height: 28),
+              _ReceiptAddress('RECIPIENT', receipt.recipient),
+              const Divider(height: 28),
+              _ReviewRow('Amount sent', receipt.money(receipt.amountSompi)),
+              const SizedBox(height: 11),
+              _ReviewRow('Network fee', receipt.money(receipt.feeSompi)),
+              const SizedBox(height: 11),
+              _ReviewRow(
+                'Total debit',
+                receipt.money(receipt.amountSompi + receipt.feeSompi),
               ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'Payment Sent',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              'Broadcast accepted by the ${NetworkSettings.displayName} node',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: KasVaultTheme.mint),
-            ),
-            const SizedBox(height: 26),
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: KasVaultTheme.isDecorative
-                  ? kaspireDecorativeDecoration(radius: 18, rim: 2.5)
-                  : BoxDecoration(
-                      color: KasVaultTheme.panel,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: KasVaultTheme.mint.withValues(alpha: .4),
+              if (receipt.changeSompi case final change?) ...[
+                const SizedBox(height: 11),
+                _ReviewRow('Change', receipt.money(change)),
+              ],
+              const SizedBox(height: 11),
+              _ReviewRow('Network', NetworkSettings.displayName),
+              if (receipt.inputCount != null) ...[
+                const SizedBox(height: 11),
+                _ReviewRow(
+                  'Inputs / outputs',
+                  '${receipt.inputCount} / ${receipt.outputCount}',
+                ),
+              ],
+              if (receipt.mass != null) ...[
+                const SizedBox(height: 11),
+                _ReviewRow('Mass', '${receipt.mass}'),
+              ],
+              const SizedBox(height: 11),
+              _ReviewRow(
+                'Time',
+                receipt.sentAt.toLocal().toString().split('.').first,
+              ),
+              const Divider(height: 28),
+              _ReceiptAddress('TRANSACTION ID', receipt.transactionId),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: receipt.transactionId));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Transaction ID copied')),
+                  );
+                },
+                icon: const Icon(Icons.copy_rounded),
+                label: Text(buttonLabel('COPY TX ID')),
+              ),
+              if (receipt.symbol == 'ZKAS')
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ZkasExplorerScreen(
+                        initialHash: receipt.transactionId,
                       ),
                     ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _ReceiptAddress('FROM WALLET', receipt.sender),
-                  const Divider(height: 28),
-                  _ReceiptAddress('RECIPIENT', receipt.recipient),
-                  const Divider(height: 28),
-                  _ReviewRow(
-                    'Amount sent',
-                    '${receipt.kas(receipt.amountSompi)} KAS',
                   ),
-                  const SizedBox(height: 11),
-                  _ReviewRow(
-                    'Network fee',
-                    '${receipt.kas(receipt.feeSompi)} KAS',
-                  ),
-                  const SizedBox(height: 11),
-                  _ReviewRow(
-                    'Total debit',
-                    '${receipt.kas(receipt.amountSompi + receipt.feeSompi)} KAS',
-                  ),
-                  const SizedBox(height: 11),
-                  _ReviewRow(
-                    'Change',
-                    '${receipt.kas(receipt.changeSompi)} KAS',
-                  ),
-                  const SizedBox(height: 11),
-                  _ReviewRow('Network', NetworkSettings.displayName),
-                  const SizedBox(height: 11),
-                  _ReviewRow(
-                    'Inputs / outputs',
-                    '${receipt.inputCount} / ${receipt.outputCount}',
-                  ),
-                  const SizedBox(height: 11),
-                  _ReviewRow('Mass', '${receipt.mass}'),
-                  const SizedBox(height: 11),
-                  _ReviewRow(
-                    'Time',
-                    receipt.sentAt.toLocal().toString().split('.').first,
-                  ),
-                  const Divider(height: 28),
-                  _ReceiptAddress('TRANSACTION ID', receipt.transactionId),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(
-                        ClipboardData(text: receipt.transactionId),
-                      );
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Transaction ID copied')),
-                      );
-                    },
-                    icon: const Icon(Icons.copy_rounded),
-                    label: Text(buttonLabel('COPY TX ID')),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: onDone,
-              icon: const Icon(Icons.account_balance_wallet_rounded),
-              label: Text(buttonLabel('BACK TO WALLET')),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(58),
-                backgroundColor: KasVaultTheme.mint,
-                foregroundColor: KasVaultTheme.filledButtonText,
-              ),
-            ),
-          ],
+                  icon: const Icon(Icons.travel_explore_rounded),
+                  label: Text(buttonLabel('EXPLORER')),
+                ),
+            ],
+          ),
         ),
-      );
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: onDone,
+          icon: const Icon(Icons.account_balance_wallet_rounded),
+          label: Text(buttonLabel('BACK TO WALLET')),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(58),
+            backgroundColor: KasVaultTheme.mint,
+            foregroundColor: KasVaultTheme.filledButtonText,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ReceiptAddress extends StatelessWidget {
@@ -639,102 +822,121 @@ class _ReceiptAddress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: TextStyle(
+          color: KasVaultTheme.muted,
+          fontSize: 11,
+          fontWeight: FontWeight.w900,
+          letterSpacing: .8,
+        ),
+      ),
+      const SizedBox(height: 6),
+      SelectableText(
+        value,
+        style: TextStyle(
+          color: KasVaultTheme.mint,
+          fontFamily: 'monospace',
+          fontSize: 12,
+        ),
+      ),
+    ],
+  );
+}
+
+class _ConfirmPayment extends StatelessWidget {
+  const _ConfirmPayment({
+    required this.recipient,
+    this.payment,
+    this.zkasReview,
+  }) : assert((payment == null) != (zkasReview == null));
+  final String recipient;
+  final PreparedPayment? payment;
+  final ({int amount, int fee, String hash})? zkasReview;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Row(
+      children: [
+        Icon(Icons.shield_outlined, color: KasVaultTheme.mint),
+        const SizedBox(width: 10),
+        const Flexible(child: Text('Confirm payment')),
+      ],
+    ),
+    content: SingleChildScrollView(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            label,
+          const Text(
+            'Recipient',
             style: TextStyle(
               color: KasVaultTheme.muted,
               fontSize: 11,
               fontWeight: FontWeight.w900,
-              letterSpacing: .8,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 7),
           SelectableText(
-            value,
+            recipient,
             style: TextStyle(
-              color: KasVaultTheme.mint,
               fontFamily: 'monospace',
+              color: KasVaultTheme.mint,
               fontSize: 12,
             ),
           ),
-        ],
-      );
-}
-
-class _ConfirmPayment extends StatelessWidget {
-  const _ConfirmPayment({required this.recipient, required this.payment});
-  final String recipient;
-  final PreparedPayment payment;
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.shield_outlined, color: KasVaultTheme.mint),
-            const SizedBox(width: 10),
-            const Text('Confirm payment'),
+          const SizedBox(height: 20),
+          _ReviewRow(
+            'Amount',
+            payment != null
+                ? '${formatEnglishNumber(payment!.amountKas)} KAS'
+                : zkasAmount(zkasReview!.amount),
+          ),
+          const SizedBox(height: 10),
+          _ReviewRow(
+            'Network fee',
+            payment != null
+                ? '${formatEnglishNumber(payment!.feeKas)} KAS'
+                : zkasAmount(zkasReview!.fee),
+          ),
+          if (payment case final kas?) ...[
+            const SizedBox(height: 10),
+            _ReviewRow('Change', '${formatEnglishNumber(kas.changeKas)} KAS'),
+            const SizedBox(height: 10),
+            _ReviewRow(
+              'Inputs / outputs',
+              '${kas.inputCount} / ${kas.outputCount}',
+            ),
+            const SizedBox(height: 10),
+            _ReviewRow('Mass', '${kas.mass}'),
+          ] else ...[
+            const SizedBox(height: 10),
+            _ReviewRow(
+              'Total debit',
+              zkasAmount(zkasReview!.amount + zkasReview!.fee),
+            ),
           ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Recipient',
-                style: TextStyle(
-                  color: KasVaultTheme.muted,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 7),
-              SelectableText(
-                recipient,
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  color: KasVaultTheme.mint,
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 20),
-              _ReviewRow(
-                  'Amount', '${formatEnglishNumber(payment.amountKas)} KAS'),
-              const SizedBox(height: 10),
-              _ReviewRow(
-                  'Network fee', '${formatEnglishNumber(payment.feeKas)} KAS'),
-              const SizedBox(height: 10),
-              _ReviewRow(
-                  'Change', '${formatEnglishNumber(payment.changeKas)} KAS'),
-              const SizedBox(height: 10),
-              _ReviewRow(
-                'Inputs / outputs',
-                '${payment.inputCount} / ${payment.outputCount}',
-              ),
-              const SizedBox(height: 10),
-              _ReviewRow('Mass', '${payment.mass}'),
-              const SizedBox(height: 18),
-              Text(
-                'Review ID ${payment.reviewHash.substring(0, 12)}…',
-                style:
-                    const TextStyle(color: KasVaultTheme.muted, fontSize: 11),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(buttonLabel('CANCEL')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(buttonLabel('AUTHORIZE')),
+          const SizedBox(height: 18),
+          Text(
+            'Review ID ${(payment?.reviewHash ?? zkasReview!.hash).substring(0, 12)}…',
+            style: const TextStyle(color: KasVaultTheme.muted, fontSize: 11),
           ),
         ],
-      );
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context, false),
+        child: Text(buttonLabel('CANCEL')),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, true),
+        child: Text(buttonLabel('AUTHORIZE')),
+      ),
+    ],
+  );
 }
 
 class _ReviewRow extends StatelessWidget {
@@ -752,19 +954,13 @@ class _SendFact extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: KasVaultTheme.detailText),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-        ],
-      );
+    children: [
+      Expanded(
+        child: Text(label, style: TextStyle(color: KasVaultTheme.detailText)),
+      ),
+      Expanded(
+        child: Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+      ),
+    ],
+  );
 }

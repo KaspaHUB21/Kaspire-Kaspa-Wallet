@@ -8,24 +8,50 @@ String kaspaOwnerIdFromAddress(String address) {
   }
   final prefixText = normalized.substring(0, separator);
   final encoded = normalized.substring(separator + 1);
-  if (!const {'kaspa', 'kaspatest'}.contains(prefixText) ||
-      encoded.length < 8) {
-    return '';
-  }
-  final values = <int>[];
-  for (final character in encoded.codeUnits) {
-    final value = _kaspaCharset.indexOf(String.fromCharCode(character));
-    if (value < 0) return '';
-    values.add(value);
-  }
-  final prefix = prefixText.codeUnits.map((value) => value & 31);
-  if (_polymod([...prefix, 0, ...values]) != 0) return '';
-  final payload = _convert5To8(values.sublist(0, values.length - 8));
+  if (!const {'kaspa', 'kaspatest'}.contains(prefixText)) return '';
+  final payload = _checkedPayload(prefixText, encoded);
   if (payload == null || payload.length != 33 || payload.first != 0) return '';
   return payload
       .skip(1)
       .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
       .join();
+}
+
+bool isZkasMainnetAddress(String address) {
+  final input = address.trim();
+  if (input != input.toLowerCase() && input != input.toUpperCase())
+    return false;
+  final normalized = input.toLowerCase();
+  if (!normalized.startsWith('zkas:') || normalized.length != 84) return false;
+  final payload = _checkedPayload('zkas', normalized.substring(5));
+  return payload != null && payload.length == 44 && payload.first == 9;
+}
+
+bool isKaspaSwapMainnetAddress(String address) {
+  if (!address.startsWith('kaspa:') ||
+      address != address.toLowerCase() ||
+      address.length > 70)
+    return false;
+  final payload = _checkedPayload('kaspa', address.substring(6));
+  if (payload == null || payload.isEmpty) return false;
+  return switch (payload.first) {
+    0 || 8 => payload.length == 33,
+    1 => payload.length == 34,
+    _ => false,
+  };
+}
+
+List<int>? _checkedPayload(String prefixText, String encoded) {
+  if (encoded.length < 8) return null;
+  final values = <int>[];
+  for (final character in encoded.codeUnits) {
+    final value = _kaspaCharset.indexOf(String.fromCharCode(character));
+    if (value < 0) return null;
+    values.add(value);
+  }
+  final prefix = prefixText.codeUnits.map((value) => value & 31);
+  if (_polymod([...prefix, 0, ...values]) != 0) return null;
+  return _convert5To8(values.sublist(0, values.length - 8));
 }
 
 String kaspaAddressFromOwnerId(String ownerId, {String prefix = 'kaspa'}) {
@@ -35,8 +61,11 @@ String kaspaAddressFromOwnerId(String ownerId, {String prefix = 'kaspa'}) {
 String kaspaScriptHashAddress(String hash, {String prefix = 'kaspa'}) =>
     _kaspaAddressFromHash(hash, prefix: prefix, version: 8);
 
-String _kaspaAddressFromHash(String ownerId,
-    {required String prefix, required int version}) {
+String _kaspaAddressFromHash(
+  String ownerId, {
+  required String prefix,
+  required int version,
+}) {
   final normalized = ownerId.trim().toLowerCase();
   if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(normalized)) return '';
   final payload = <int>[version];

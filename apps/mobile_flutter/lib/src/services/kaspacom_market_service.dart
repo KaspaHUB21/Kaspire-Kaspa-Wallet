@@ -158,7 +158,7 @@ class KaspaComMarketService {
   Map<String, Object?>? lastPurchaseReceipt;
   String? lastRecoveryMessage;
   Future<void> guard() async {
-    if (closed || NetworkSettings.isTestnet || NetworkSettings.isEvm) {
+    if (closed || NetworkSettings.network.value != KaspaNetwork.mainnet) {
       throw StateError(
         'KaspaCom marketplace is available on Kaspa Mainnet only.',
       );

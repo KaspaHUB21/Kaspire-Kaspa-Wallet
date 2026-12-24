@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../widgets/hub21_material.dart';
+
 import 'package:flutter/services.dart';
 
 import '../models/asset_send_intent.dart';
@@ -11,11 +13,13 @@ import 'wallet_screen.dart';
 import 'evm_wallet_screen.dart';
 import 'evm_send_screen.dart';
 import 'evm_receive_screen.dart';
+import 'zkas_session.dart';
 import 'wallet_manager_screen.dart';
 import 'address_book_screen.dart';
 import '../services/update_service.dart';
 import '../services/app_settings.dart';
 import '../services/network_settings.dart';
+import '../services/dapp_session_service.dart';
 import '../services/evm_api.dart';
 import '../theme.dart';
 import '../platform.dart';
@@ -29,10 +33,12 @@ class HomeShell extends StatefulWidget {
     required this.address,
     required this.onDisconnect,
     required this.onSwitchWallet,
+    this.dappSessions,
   });
   final String address;
   final VoidCallback onDisconnect;
   final ValueChanged<String> onSwitchWallet;
+  final DappSessionService? dappSessions;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -92,10 +98,13 @@ class _HomeShellState extends State<HomeShell> {
 
   void _openKasSend() {
     if (isWindowsDesktop && !NetworkSettings.isEvm) {
-      _openDesktop(SendScreen(
+      _openDesktop(
+        SendScreen(
           key: UniqueKey(),
           address: NetworkSettings.addressForNetwork(widget.address),
-          onDone: _desktopTransactionDone));
+          onDone: _desktopTransactionDone,
+        ),
+      );
       return;
     }
     setState(() {
@@ -107,11 +116,14 @@ class _HomeShellState extends State<HomeShell> {
 
   void _openAssetSend(AssetSendIntent intent) {
     if (isWindowsDesktop && !NetworkSettings.isEvm) {
-      _openDesktop(SendScreen(
+      _openDesktop(
+        SendScreen(
           key: UniqueKey(),
           address: NetworkSettings.addressForNetwork(widget.address),
           initialAsset: intent,
-          onDone: _desktopTransactionDone));
+          onDone: _desktopTransactionDone,
+        ),
+      );
       return;
     }
     setState(() {
@@ -152,17 +164,19 @@ class _HomeShellState extends State<HomeShell> {
 
   void _openAddressBook() {
     _navigator.push(
-      MaterialPageRoute<void>(builder: (_) => const AddressBookScreen()),
+      MaterialPageRoute<void>(
+        builder: (_) => AddressBookScreen(zkas: NetworkSettings.isZkas),
+      ),
     );
   }
 
   void _selectDestination(int value) => setState(() {
-        if (value == 1 && _index != 1) {
-          _sendIntent = null;
-          _sendRevision++;
-        }
-        _index = value;
-      });
+    if (value == 1 && _index != 1) {
+      _sendIntent = null;
+      _sendRevision++;
+    }
+    _index = value;
+  });
 
   Future<void> _chooseNetwork() async {
     final selected = await showDialog<KaspaNetwork>(
@@ -170,30 +184,59 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context) => SimpleDialog(
         title: const Text('Select network'),
         children: KaspaNetwork.values
-            .map((network) => ListTile(
-                  leading: Icon(network == NetworkSettings.network.value
+            .where(
+              (network) => !isWindowsDesktop || network != KaspaNetwork.zkas,
+            )
+            .map(
+              (network) => ListTile(
+                key: ValueKey('network-${network.name}'),
+                leading: Icon(
+                  network == NetworkSettings.network.value
                       ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked),
-                  title: Text(switch (network) {
-                    KaspaNetwork.mainnet => 'Layer 1',
-                    KaspaNetwork.tn10 => 'TN10 Testnet',
-                    KaspaNetwork.kasplex => 'Kasplex zkEVM',
-                    KaspaNetwork.igra => 'Igra Network',
-                  }),
-                  subtitle: Text(switch (network) {
-                    KaspaNetwork.mainnet =>
-                      'Kaspa Mainnet · L1 assets and dApps',
-                    KaspaNetwork.tn10 => 'Test KAS only',
-                    KaspaNetwork.kasplex => 'Chain ID 202555 · EVM account',
-                    KaspaNetwork.igra => 'Chain ID 38833 · EVM account',
-                  }),
-                  onTap: () => Navigator.pop(context, network),
-                ))
+                      : switch (network) {
+                          KaspaNetwork.kasplex ||
+                          KaspaNetwork.igra => Icons.layers_outlined,
+                          KaspaNetwork.zkas => Icons.public_rounded,
+                          _ => Icons.radio_button_unchecked,
+                        },
+                ),
+                title: Text(switch (network) {
+                  KaspaNetwork.mainnet => 'Layer 1',
+                  KaspaNetwork.tn10 => 'TN10 Testnet',
+                  KaspaNetwork.kasplex => 'Kasplex zkEVM',
+                  KaspaNetwork.igra => 'Igra Network',
+                  KaspaNetwork.zkas => 'ZKAS Mainnet',
+                }),
+                subtitle: Text(switch (network) {
+                  KaspaNetwork.mainnet => 'Kaspa Mainnet · KAS and L1 assets',
+                  KaspaNetwork.tn10 => 'Test KAS only · no monetary value',
+                  KaspaNetwork.kasplex =>
+                    'Chain ID 202555 · KAS and ERC-20 assets',
+                  KaspaNetwork.igra =>
+                    'Chain ID 38833 · iKAS and ERC-20 assets',
+                  KaspaNetwork.zkas =>
+                    'Independent network · Shielded payments',
+                }),
+                onTap: () => Navigator.pop(context, network),
+              ),
+            )
             .toList(),
       ),
     );
-    if (!mounted || selected == null || selected == NetworkSettings.network.value) return;
-    // Do not wait on a remote WalletConnect relay to switch the local UI.
+    if (!mounted ||
+        selected == null ||
+        selected == NetworkSettings.network.value)
+      return;
+    if (selected == KaspaNetwork.zkas) {
+      // ZKAS is not a WalletConnect chain. Preserve its separate session
+      // boundary without letting an unreachable relay hang the picker.
+      try {
+        await (widget.dappSessions ?? DappSessionService.instance)
+            .disconnectAll()
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      if (!mounted) return;
+    }
     setState(() {
       _index = 0;
       _walletRevision++;
@@ -202,31 +245,46 @@ class _HomeShellState extends State<HomeShell> {
       await NetworkSettings.setNetwork(selected);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Could not save the selected network. Please try again.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not save the selected network. Please try again.',
+            ),
+          ),
+        );
       }
     }
   }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<KaspaNetwork>(
-        valueListenable: NetworkSettings.network,
-        builder: (context, _, __) => _buildNetwork(context),
-      );
+    valueListenable: NetworkSettings.network,
+    builder: (context, _, __) => _buildNetwork(context),
+  );
 
   Widget _buildNetwork(BuildContext context) {
+    if (NetworkSettings.isZkas && !isWindowsDesktop) {
+      return ZkasSessionScope(
+        key: ValueKey('zkas-${widget.address}'),
+        address: NetworkSettings.storageAddress(widget.address),
+        builder: (_, session) => _buildMobile(
+          NetworkSettings.storageAddress(widget.address),
+          zkas: session,
+        ),
+      );
+    }
     final activeAddress = NetworkSettings.addressForNetwork(widget.address);
     if (NetworkSettings.isEvm) {
       void openEvmSend(EvmToken? token) => setState(() {
-            _evmSendToken = token;
-            _sendRevision++;
-            _index = 1;
-          });
+        _evmSendToken = token;
+        _sendRevision++;
+        _index = 1;
+      });
       final evmPages = [
         EvmWalletScreen(
           key: ValueKey(
-              'evm-$_walletRevision-${NetworkSettings.network.value.name}'),
+            'evm-$_walletRevision-${NetworkSettings.network.value.name}',
+          ),
           kaspaWalletAddress: NetworkSettings.storageAddress(widget.address),
           onChooseNetwork: _chooseNetwork,
           onSwitchWallet: _openWalletManager,
@@ -236,7 +294,8 @@ class _HomeShellState extends State<HomeShell> {
         ),
         EvmSendScreen(
           key: ValueKey(
-              'evm-send-$_sendRevision-${NetworkSettings.network.value.name}'),
+            'evm-send-$_sendRevision-${NetworkSettings.network.value.name}',
+          ),
           initialToken: _evmSendToken,
           onDone: () => setState(() {
             _walletRevision++;
@@ -269,15 +328,22 @@ class _HomeShellState extends State<HomeShell> {
             }),
             destinations: const [
               NavigationDestination(
-                  icon: Icon(Icons.account_balance_wallet_outlined),
-                  selectedIcon: Icon(Icons.account_balance_wallet),
-                  label: 'Wallet'),
+                icon: Icon(Icons.account_balance_wallet_outlined),
+                selectedIcon: Icon(Icons.account_balance_wallet),
+                label: 'Wallet',
+              ),
               NavigationDestination(
-                  icon: Icon(Icons.arrow_upward_rounded), label: 'Send'),
+                icon: Icon(Icons.arrow_upward_rounded),
+                label: 'Send',
+              ),
               NavigationDestination(
-                  icon: Icon(Icons.qr_code_2_rounded), label: 'Receive'),
+                icon: Icon(Icons.qr_code_2_rounded),
+                label: 'Receive',
+              ),
               NavigationDestination(
-                  icon: Icon(Icons.tune_rounded), label: 'Settings'),
+                icon: Icon(Icons.tune_rounded),
+                label: 'Settings',
+              ),
             ],
           ),
         ),
@@ -285,31 +351,43 @@ class _HomeShellState extends State<HomeShell> {
     }
     if (isWindowsDesktop) {
       return Scaffold(
-          body: WalletScreen(
-        key: ValueKey(
-            'desktop-${widget.address}-${NetworkSettings.network.value.name}'),
-        address: activeAddress,
-        desktopNavigator: _desktopNavigator,
-        refreshRevision: _walletRevision,
-        onSend: _openKasSend,
-        onSendAsset: _openAssetSend,
-        onReceive: () => _openDesktop(ReceiveScreen(
+        body: WalletScreen(
+          key: ValueKey(
+            'desktop-${widget.address}-${NetworkSettings.network.value.name}',
+          ),
           address: activeAddress,
-          onAccountChanged: () => setState(() => _walletRevision++),
-        )),
-        onPairDapps: _openDappSessions,
-        onSwitchWallet: _openWalletManager,
-        onSettings: () => _openDesktop(SettingsScreen(
-          address: activeAddress,
-          onManageWallets: _openWalletManager,
-          onManageDapps: _openDappSessions,
-          onManageAddressBook: _openAddressBook,
-        )),
-      ));
+          desktopNavigator: _desktopNavigator,
+          refreshRevision: _walletRevision,
+          onChooseNetwork: _chooseNetwork,
+          onSend: _openKasSend,
+          onSendAsset: _openAssetSend,
+          onReceive: () => _openDesktop(
+            ReceiveScreen(
+              address: activeAddress,
+              onAccountChanged: () => setState(() => _walletRevision++),
+            ),
+          ),
+          onPairDapps: _openDappSessions,
+          onSwitchWallet: _openWalletManager,
+          onSettings: () => _openDesktop(
+            SettingsScreen(
+              address: activeAddress,
+              onManageWallets: _openWalletManager,
+              onManageDapps: _openDappSessions,
+              onManageAddressBook: _openAddressBook,
+            ),
+          ),
+        ),
+      );
     }
+    return _buildMobile(activeAddress);
+  }
+
+  Widget _buildMobile(String activeAddress, {ZkasSession? zkas}) {
+    final network = NetworkSettings.network.value.name;
     final pages = [
       WalletScreen(
-        key: ValueKey('$_walletRevision-${NetworkSettings.network.value.name}'),
+        key: ValueKey('$activeAddress-$network-wallet-$_walletRevision'),
         address: activeAddress,
         onSend: _openKasSend,
         onSendAsset: _openAssetSend,
@@ -317,28 +395,37 @@ class _HomeShellState extends State<HomeShell> {
         onPairDapps: _openDappSessions,
         onSwitchWallet: _openWalletManager,
         onSettings: () => setState(() => _index = 3),
+        onChooseNetwork: _chooseNetwork,
+        zkas: zkas,
       ),
       SendScreen(
-        key: ValueKey('$_sendRevision-${NetworkSettings.network.value.name}'),
+        key: ValueKey('$activeAddress-$network-send-$_sendRevision'),
         address: activeAddress,
         initialAsset: _sendIntent,
+        zkas: zkas,
         onDone: () => setState(() {
           _walletRevision++;
           _index = 0;
         }),
       ),
       ReceiveScreen(
+        key: ValueKey('$activeAddress-$network-receive'),
         address: activeAddress,
+        zkas: zkas,
         onAccountChanged: () => setState(() {
           _walletRevision++;
           _sendRevision++;
         }),
       ),
       SettingsScreen(
+        key: ValueKey('$activeAddress-$network-settings'),
         address: activeAddress,
         onManageWallets: _openWalletManager,
         onManageDapps: _openDappSessions,
         onManageAddressBook: _openAddressBook,
+        networkSetting: zkas == null
+            ? null
+            : ZkasBackgroundSetting(session: zkas),
       ),
     ];
     return PopScope(
@@ -435,7 +522,9 @@ class _HomeShellState extends State<HomeShell> {
                   );
                 },
               ),
-            Expanded(child: IndexedStack(index: _index, children: pages)),
+            Expanded(
+              child: IndexedStack(index: _index, children: pages),
+            ),
           ],
         ),
         bottomNavigationBar: KaspireNavigationBar(

@@ -1,17 +1,21 @@
+import '../kaspa_address.dart';
+
 class KaspaPaymentRequest {
   const KaspaPaymentRequest({required this.address, this.amount});
 
   final String address;
   final String? amount;
 
-  static KaspaPaymentRequest? tryParse(String value) {
+  static KaspaPaymentRequest? tryParse(String value, {bool zkas = false}) {
     final raw = value.trim();
     if (raw.length > 2048) return null;
     final separator = raw.indexOf('?');
     final address = (separator < 0 ? raw : raw.substring(0, separator))
         .trim()
         .toLowerCase();
-    if (!RegExp(r'^(kaspa|kaspatest):[a-z0-9]{61,63}$').hasMatch(address)) {
+    if (zkas
+        ? !isZkasMainnetAddress(address)
+        : !RegExp(r'^(kaspa|kaspatest):[a-z0-9]{61,63}$').hasMatch(address)) {
       return null;
     }
     if (separator < 0) return KaspaPaymentRequest(address: address);

@@ -11,19 +11,22 @@ import '../platform.dart';
 import '../widgets/desktop_qr_input.dart';
 
 class QrScannerScreen extends StatefulWidget {
-  const QrScannerScreen({super.key}) : evmNetworkName = null;
+  const QrScannerScreen({super.key, this.zkas = false}) : evmNetworkName = null;
 
   const QrScannerScreen.evm({super.key, required String networkName})
-      : evmNetworkName = networkName;
+    : evmNetworkName = networkName,
+      zkas = false;
 
   final String? evmNetworkName;
+  final bool zkas;
 
   bool _accepts(String value) => evmNetworkName != null
       ? EvmAddress.tryParse(value) != null
-      : KaspaPaymentRequest.tryParse(value) != null;
+      : KaspaPaymentRequest.tryParse(value, zkas: zkas) != null;
 
-  String get _title =>
-      evmNetworkName == null ? 'Kaspa payment' : '$evmNetworkName address';
+  String get _title => evmNetworkName == null
+      ? (zkas ? 'ZKAS payment' : 'Kaspa payment')
+      : '$evmNetworkName address';
 
   @override
   State<QrScannerScreen> createState() => _QrScannerScreenState();
@@ -49,9 +52,11 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         Navigator.pop(context, value);
         return;
       }
-      setState(() => _error = widget.evmNetworkName == null
-          ? 'This is not a Kaspa payment QR code.'
-          : 'Scan a ${widget.evmNetworkName} 0x address QR code.');
+      setState(
+        () => _error = widget.evmNetworkName == null
+            ? 'This is not a ${widget.zkas ? 'ZKAS' : 'Kaspa'} payment QR code.'
+            : 'Scan a ${widget.evmNetworkName} 0x address QR code.',
+      );
     });
   }
 
@@ -97,9 +102,11 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                     icon: Icon(
                       _torchOn ? Icons.flashlight_off : Icons.flashlight_on,
                     ),
-                    label: Text(buttonLabel(
-                      _torchOn ? 'TURN OFF LIGHT' : 'TURN ON LIGHT',
-                    )),
+                    label: Text(
+                      buttonLabel(
+                        _torchOn ? 'TURN OFF LIGHT' : 'TURN ON LIGHT',
+                      ),
+                    ),
                   ),
                 ),
               ),

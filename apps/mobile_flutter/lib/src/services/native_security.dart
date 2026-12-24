@@ -7,44 +7,151 @@ import 'package:local_auth/local_auth.dart';
 import 'app_settings.dart';
 import 'network_settings.dart';
 import '../theme.dart';
+
 import 'package:http/http.dart' as http;
+
 import 'krc721_reads.dart';
 import 'security_channel.dart';
 import '../platform.dart';
 
 class NativeSecurity {
-  Future<Map<String, Object?>> hiddenKasState() async =>
-      (jsonDecode((await _channel.invokeMethod<String>('hiddenKasState'))!)
-              as Map)
-          .cast<String, Object?>();
-  Future<List<Map<String, Object?>>> deriveHiddenKas(
-          int branch, int start, int count) async =>
-      (jsonDecode((await _channel.invokeMethod<String>('deriveHiddenKas',
-              {'branch': branch, 'start': start, 'count': count}))!) as List)
-          .map((e) => (e as Map).cast<String, Object?>())
-          .toList();
-  Future<Map<String, Object?>> issueHiddenKas(int branch) async =>
-      (jsonDecode((await _channel.invokeMethod<String>(
-              'issueHiddenKas', {'branch': branch}))!) as Map)
-          .cast<String, Object?>();
-  Future<Map<String, Object?>> observeHiddenKas(
-          List<Map<String, Object?>> used) async =>
-      (jsonDecode((await _channel.invokeMethod<String>(
-              'observeHiddenKas', {'used': jsonEncode(used)}))!) as Map)
-          .cast<String, Object?>();
-  Future<Map<String, Object?>> prepareHiddenKas(
-          Map<String, Object?> request) async =>
-      (jsonDecode((await _channel.invokeMethod<String>(
-              'prepareHiddenKas', {'request': jsonEncode(request)}))!) as Map)
-          .cast<String, Object?>();
-  Future<Map<String, Object?>> signHiddenKas(
-      Map<String, Object?> request, String reviewHash) async {
+  Future<String?> zkasSwapJournalRead(String walletAddress) =>
+      _channel.invokeMethod<String>('zkasSwapJournalRead', {
+        'walletAddress': walletAddress,
+      });
+
+  Future<void> zkasSwapJournalWrite(String walletAddress, String value) =>
+      _channel.invokeMethod<void>('zkasSwapJournalWrite', {
+        'walletAddress': walletAddress,
+        'value': value,
+      });
+
+  Future<String?> zkasAddress(String walletAddress) => _channel
+      .invokeMethod<String>('zkasIdentity', {'walletAddress': walletAddress});
+
+  Future<Map<String, dynamic>> zkasRead(
+    String walletAddress, {
+    bool open = false,
+  }) async => (jsonDecode(
+    (await _channel.invokeMethod<String>(open ? 'zkasOpen' : 'zkasStatus', {
+      'walletAddress': walletAddress,
+    }))!,
+  ) as Map<String, dynamic>);
+
+  Future<Map<String, dynamic>> zkasPrepare(
+    String walletAddress,
+    String recipient,
+    String amount, {
+    int? depositDeadline,
+  }) async => (jsonDecode(
+    (await _channel.invokeMethod<String>('zkasPrepare', {
+      'walletAddress': walletAddress,
+      'recipient': recipient,
+      'amount': amount,
+      if (depositDeadline != null) 'depositDeadline': depositDeadline,
+    }))!,
+  ) as Map<String, dynamic>);
+
+  Future<void> zkasRecheckHistory(String walletAddress) =>
+      _channel.invokeMethod<void>('zkasRecheckHistory', {
+        'walletAddress': walletAddress,
+      });
+
+  Future<bool> zkasPayoutAccepted(
+    String walletAddress,
+    String txid,
+    String recipient,
+    int amount,
+  ) async =>
+      (await _channel.invokeMethod<String>('zkasPayoutAccepted', {
+        'walletAddress': walletAddress,
+        'txid': txid,
+        'recipient': recipient,
+        'amount': '$amount',
+      })) ==
+      'true';
+
+  Future<Map<String, dynamic>> zkasSubmit(
+    String walletAddress,
+    String reviewHash,
+  ) async {
     final token = await _authorizeOperation(
-        operation: 'signHiddenKas', binding: reviewHash, fresh: true);
+      operation: 'signZkasPayment',
+      binding: reviewHash,
+      fresh: true,
+    );
+    return jsonDecode(
+      (await _channel.invokeMethod<String>('zkasSubmit', {
+        'walletAddress': walletAddress,
+        'reviewHash': reviewHash,
+        'authorizationToken': token,
+      }))!,
+    ) as Map<String, dynamic>;
+  }
+
+  Future<String?> zkasBackground(String walletAddress, [String? choice]) =>
+      _channel.invokeMethod<String>('zkasBackground', {
+        'walletAddress': walletAddress,
+        if (choice != null) 'choice': choice,
+      });
+
+  Future<bool?> zkasBatteryOptimized() =>
+      _channel.invokeMethod<bool>('zkasBatteryOptimized');
+
+  Future<bool> zkasOpenBatterySettings() async =>
+      await _channel.invokeMethod<bool>('zkasOpenBatterySettings') ?? false;
+
+  Future<void> zkasLeave({bool transientPause = false}) =>
+      _channel.invokeMethod<void>('zkasLeave', {
+        'transientPause': transientPause,
+      });
+
+  Future<Map<String, Object?>> hiddenKasState() async => (jsonDecode(
+    (await _channel.invokeMethod<String>('hiddenKasState'))!,
+  ) as Map).cast<String, Object?>();
+  Future<List<Map<String, Object?>>> deriveHiddenKas(
+    int branch,
+    int start,
+    int count,
+  ) async => (jsonDecode(
+    (await _channel.invokeMethod<String>('deriveHiddenKas', {
+      'branch': branch,
+      'start': start,
+      'count': count,
+    }))!,
+  ) as List).map((e) => (e as Map).cast<String, Object?>()).toList();
+  Future<Map<String, Object?>> issueHiddenKas(int branch) async => (jsonDecode(
+    (await _channel.invokeMethod<String>('issueHiddenKas', {
+      'branch': branch,
+    }))!,
+  ) as Map).cast<String, Object?>();
+  Future<Map<String, Object?>> observeHiddenKas(
+    List<Map<String, Object?>> used,
+  ) async => (jsonDecode(
+    (await _channel.invokeMethod<String>('observeHiddenKas', {
+      'used': jsonEncode(used),
+    }))!,
+  ) as Map).cast<String, Object?>();
+  Future<Map<String, Object?>> prepareHiddenKas(
+    Map<String, Object?> request,
+  ) async => (jsonDecode(
+    (await _channel.invokeMethod<String>('prepareHiddenKas', {
+      'request': jsonEncode(request),
+    }))!,
+  ) as Map).cast<String, Object?>();
+  Future<Map<String, Object?>> signHiddenKas(
+    Map<String, Object?> request,
+    String reviewHash,
+  ) async {
+    final token = await _authorizeOperation(
+      operation: 'signHiddenKas',
+      binding: reviewHash,
+      fresh: true,
+    );
     final raw = await _channel.invokeMethod<String>('signHiddenKas', {
       'request': jsonEncode(request),
       'reviewHash': reviewHash,
-      'authorizationToken': token
+      'authorizationToken': token,
     });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
@@ -54,8 +161,9 @@ class NativeSecurity {
   static bool internalNexusUnlocked = false;
   Future<void> setInternalNexusUnlocked(bool enabled) async {
     internalNexusUnlocked = enabled;
-    await _channel
-        .invokeMethod<void>('setInternalNexusUnlocked', {'enabled': enabled});
+    await _channel.invokeMethod<void>('setInternalNexusUnlocked', {
+      'enabled': enabled,
+    });
   }
 
   Future<void> lockWindowsSession() async {
@@ -84,7 +192,10 @@ class NativeSecurity {
       return await _auth.authenticate(
         localizedReason: reason,
         options: const AuthenticationOptions(
-            biometricOnly: true, stickyAuth: true, useErrorDialogs: true),
+          biometricOnly: true,
+          stickyAuth: true,
+          useErrorDialogs: true,
+        ),
       );
     } on PlatformException {
       return false;
@@ -95,15 +206,16 @@ class NativeSecurity {
     if (isWindowsDesktop) {
       return await _channel.invokeMethod<bool>('verifyPin', {
             'reason': reason,
-            'sessionMinutes': AppSettings.lockMinutes.value
+            'sessionMinutes': AppSettings.lockMinutes.value,
           }) ??
           false;
     }
     final pinAvailable = await hasPin();
     final biometricsAvailable = await _hasBiometrics();
     if (pinAvailable && !biometricsAvailable) {
-      return await _channel
-              .invokeMethod<bool>('verifyPin', {'reason': reason}) ??
+      return await _channel.invokeMethod<bool>('verifyPin', {
+            'reason': reason,
+          }) ??
           false;
     }
     if (pinAvailable && biometricsAvailable && context.mounted) {
@@ -137,8 +249,9 @@ class NativeSecurity {
       );
       if (usePin == null) return false;
       if (usePin) {
-        return await _channel
-                .invokeMethod<bool>('verifyPin', {'reason': reason}) ??
+        return await _channel.invokeMethod<bool>('verifyPin', {
+              'reason': reason,
+            }) ??
             false;
       }
     }
@@ -153,8 +266,9 @@ class NativeSecurity {
         ),
       );
       if (authenticated || !pinAvailable) return authenticated;
-      return await _channel
-              .invokeMethod<bool>('verifyPin', {'reason': reason}) ??
+      return await _channel.invokeMethod<bool>('verifyPin', {
+            'reason': reason,
+          }) ??
           false;
     } on PlatformException {
       return false;
@@ -172,8 +286,9 @@ class NativeSecurity {
 
   Future<bool> refreshWindowsUnlock() async =>
       !isWindowsDesktop ||
-      await _channel.invokeMethod<bool>('refreshWindowsUnlock',
-              {'sessionMinutes': AppSettings.lockMinutes.value}) ==
+      await _channel.invokeMethod<bool>('refreshWindowsUnlock', {
+            'sessionMinutes': AppSettings.lockMinutes.value,
+          }) ==
           true;
 
   Future<bool> isHardwareBacked() async {
@@ -189,13 +304,11 @@ class NativeSecurity {
     required String signature,
   }) async =>
       await _channel.invokeMethod<bool>(
-          isWindowsDesktop
-              ? 'verifyDesktopUpdateManifest'
-              : 'verifyUpdateManifest',
-          {
-            'payload': payload,
-            'signature': signature,
-          }) ??
+        isWindowsDesktop
+            ? 'verifyDesktopUpdateManifest'
+            : 'verifyUpdateManifest',
+        {'payload': payload, 'signature': signature},
+      ) ??
       false;
 
   Future<void> initializeVault() =>
@@ -214,11 +327,11 @@ class NativeSecurity {
       _channel.invokeMethod<String>('getNativeAddress');
 
   Future<Map<String, Object?>> deriveDotkDeed(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-      'deriveDotkDeed',
-      {'request': jsonEncode(request)},
-    );
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('deriveDotkDeed', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw ?? '{}') as Map).cast<String, Object?>();
   }
 
@@ -233,11 +346,11 @@ class NativeSecurity {
   }
 
   Future<Map<String, Object?>> prepareEvmTransaction(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-      'prepareEvmTransaction',
-      {'request': jsonEncode(request)},
-    );
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('prepareEvmTransaction', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw ?? '{}') as Map).cast<String, Object?>();
   }
 
@@ -251,21 +364,26 @@ class NativeSecurity {
   }
 
   Future<void> completeEvmProviderPayment(String hash, Map receipt) =>
-      _channel.invokeMethod<void>('completeEvmProviderPayment',
-          {'hash': hash, 'receipt': jsonEncode(receipt)});
+      _channel.invokeMethod<void>('completeEvmProviderPayment', {
+        'hash': hash,
+        'receipt': jsonEncode(receipt),
+      });
 
   Future<Map<String, Object?>> authorizedEvmProviderPayment(
-      String hash, Map<String, Object?> savedRequest) async {
+    String hash,
+    Map<String, Object?> savedRequest,
+  ) async {
     final prepared = await prepareEvmTransaction(savedRequest);
     final reviewHash = '${prepared['reviewHash']}';
     final token = await _authorizeOperation(
-        operation: 'signEvmTransaction', binding: reviewHash, fresh: true);
-    final raw =
-        await _channel.invokeMethod<String>('authorizedEvmProviderPayment', {
-      'hash': hash,
-      'reviewHash': reviewHash,
-      'authorizationToken': token,
-    });
+      operation: 'signEvmTransaction',
+      binding: reviewHash,
+      fresh: true,
+    );
+    final raw = await _channel.invokeMethod<String>(
+      'authorizedEvmProviderPayment',
+      {'hash': hash, 'reviewHash': reviewHash, 'authorizationToken': token},
+    );
     return (jsonDecode(raw ?? '{}') as Map).cast<String, Object?>();
   }
 
@@ -310,16 +428,18 @@ class NativeSecurity {
     bool kaspacomReview = false,
   }) async {
     final token = await _channel.invokeMethod<String>(
-        kaspacomReview ? 'authorizeKaspacomOperation' : 'authorizeOperation', {
-      'operation': operation,
-      'binding': binding,
-      'sessionMinutes': fresh ? 0 : AppSettings.lockMinutes.value,
-      'dialogColors': [
-        KasVaultTheme.panel.toARGB32().toSigned(32),
-        KasVaultTheme.detailText.toARGB32().toSigned(32),
-        KasVaultTheme.mint.toARGB32().toSigned(32)
-      ],
-    });
+      kaspacomReview ? 'authorizeKaspacomOperation' : 'authorizeOperation',
+      {
+        'operation': operation,
+        'binding': binding,
+        'sessionMinutes': fresh ? 0 : AppSettings.lockMinutes.value,
+        'dialogColors': [
+          KasVaultTheme.panel.toARGB32().toSigned(32),
+          KasVaultTheme.detailText.toARGB32().toSigned(32),
+          KasVaultTheme.mint.toARGB32().toSigned(32),
+        ],
+      },
+    );
     if (token == null) throw StateError('Authorization cancelled.');
     return token;
   }
@@ -331,19 +451,19 @@ class NativeSecurity {
       binding: address,
       fresh: true,
     );
-    await _channel.invokeMethod<void>(
-      'exportPrivateKey',
-      {
-        'address': address,
-        'authorizationToken': token,
-      },
-    );
+    await _channel.invokeMethod<void>('exportPrivateKey', {
+      'address': address,
+      'authorizationToken': token,
+    });
   }
 
   Future<void> exportPrivateKeys(String address) async {
     address = NetworkSettings.storageAddress(address);
     final token = await _authorizeOperation(
-        operation: 'exportPrivateKey', binding: address, fresh: true);
+      operation: 'exportPrivateKey',
+      binding: address,
+      fresh: true,
+    );
     await _channel.invokeMethod<void>('exportPrivateKeys', {
       'address': address,
       'authorizationToken': token,
@@ -357,10 +477,9 @@ class NativeSecurity {
       binding: binding,
       fresh: true,
     );
-    await _channel.invokeMethod<void>(
-      'exportRecoveryPhrase',
-      {'authorizationToken': token},
-    );
+    await _channel.invokeMethod<void>('exportRecoveryPhrase', {
+      'authorizationToken': token,
+    });
   }
 
   Future<String?> exportEncryptedBackup() async {
@@ -369,10 +488,9 @@ class NativeSecurity {
       operation: 'exportEncryptedBackup',
       binding: binding,
     );
-    return _channel.invokeMethod<String>(
-      'exportEncryptedBackup',
-      {'authorizationToken': token},
-    );
+    return _channel.invokeMethod<String>('exportEncryptedBackup', {
+      'authorizationToken': token,
+    });
   }
 
   Future<String?> restoreEncryptedBackup() =>
@@ -401,11 +519,8 @@ class NativeSecurity {
   Future<void> selectWallet(String walletId) =>
       _channel.invokeMethod<void>('selectWallet', {'walletId': walletId});
 
-  Future<void> renameWallet(String walletId, String name) =>
-      _channel.invokeMethod<void>(
-        'renameWallet',
-        {'walletId': walletId, 'name': name},
-      );
+  Future<void> renameWallet(String walletId, String name) => _channel
+      .invokeMethod<void>('renameWallet', {'walletId': walletId, 'name': name});
 
   Future<List<NativeHdAddress>> deriveAddresses({
     required int coinType,
@@ -423,29 +538,27 @@ class NativeSecurity {
     });
     return (jsonDecode(raw ?? '[]') as List)
         .whereType<Map>()
-        .map((item) => NativeHdAddress.fromJson(
-              item.cast<String, Object?>(),
-            ))
+        .map((item) => NativeHdAddress.fromJson(item.cast<String, Object?>()))
         .toList();
   }
 
-  Future<void> registerHdAddresses(List<NativeHdAddress> addresses,
-          {bool allowRemoval = false}) =>
-      _channel.invokeMethod<void>('registerHdAddresses', {
-        'allowRemoval': allowRemoval,
-        'addresses':
-            jsonEncode(addresses.map((item) => item.toJson()).toList()),
-      });
+  Future<void> registerHdAddresses(
+    List<NativeHdAddress> addresses, {
+    bool allowRemoval = false,
+  }) => _channel.invokeMethod<void>('registerHdAddresses', {
+    'allowRemoval': allowRemoval,
+    'addresses': jsonEncode(addresses.map((item) => item.toJson()).toList()),
+  });
 
   Future<void> deleteWalletById(String walletId) async {
     final token = await _authorizeOperation(
       operation: 'deleteWallet',
       binding: walletId,
     );
-    await _channel.invokeMethod<void>(
-      'deleteWallet',
-      {'walletId': walletId, 'authorizationToken': token},
-    );
+    await _channel.invokeMethod<void>('deleteWallet', {
+      'walletId': walletId,
+      'authorizationToken': token,
+    });
   }
 
   Future<bool> hasPin() async =>
@@ -471,19 +584,24 @@ class NativeSecurity {
   }
 
   Future<String> signInternalNexusChallenge(
-      String address, String message) async {
+    String address,
+    String message,
+  ) async {
     if (!internalNexusUnlocked) throw StateError('Unlock Kaspire first.');
     final token = isWindowsDesktop
         ? await _authorizeOperation(
             operation: 'signInternalNexusChallenge',
-            binding: '$address\u0000$message')
+            binding: '$address\u0000$message',
+          )
         : null;
-    final raw =
-        await _channel.invokeMethod<String>('signInternalNexusChallenge', {
-      'address': address,
-      'message': message,
-      if (token != null) 'authorizationToken': token
-    });
+    final raw = await _channel.invokeMethod<String>(
+      'signInternalNexusChallenge',
+      {
+        'address': address,
+        'message': message,
+        if (token != null) 'authorizationToken': token,
+      },
+    );
     return (jsonDecode(raw!) as Map)['signature'] as String;
   }
 
@@ -507,7 +625,9 @@ class NativeSecurity {
   /// First-party review only. Android independently checks that this payment
   /// funds the commit rebuilt from the exact listing inscription.
   Future<Map<String, Object?>> prepareKaspacomCommit(
-      Map<String, Object?> request, Map<String, Object?> operation) async {
+    Map<String, Object?> request,
+    Map<String, Object?> operation,
+  ) async {
     final raw = await _channel.invokeMethod<String>('prepareKaspacomCommit', {
       'request': jsonEncode(request),
       'operation': jsonEncode(operation),
@@ -543,21 +663,27 @@ class NativeSecurity {
   }
 
   Future<Map<String, Object?>> prepareCovenantVault(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-        'prepareCovenantVault', {'request': jsonEncode(request)});
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('prepareCovenantVault', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> describeCovenantVault(
-      Map<String, Object?> terms) async {
-    final raw = await _channel.invokeMethod<String>(
-        'describeCovenantVault', {'terms': jsonEncode(terms)});
+    Map<String, Object?> terms,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('describeCovenantVault', {
+      'terms': jsonEncode(terms),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> signCovenantVault(
-      Map<String, Object?> request, String reviewHash) async {
+    Map<String, Object?> request,
+    String reviewHash,
+  ) async {
     String? openingToken;
     final terms = request['terms'] as Map;
     if (isAndroidNative &&
@@ -574,7 +700,9 @@ class NativeSecurity {
     }
     try {
       final token = await _authorizeOperation(
-          operation: 'signCovenantVault', binding: reviewHash);
+        operation: 'signCovenantVault',
+        binding: reviewHash,
+      );
       final raw = await _channel.invokeMethod<String>('signCovenantVault', {
         'request': jsonEncode(request),
         'reviewHash': reviewHash,
@@ -585,7 +713,9 @@ class NativeSecurity {
     } finally {
       if (openingToken != null) {
         try {
-          await _channel.invokeMethod<void>('discardVaultOpening', {'openingToken': openingToken});
+          await _channel.invokeMethod<void>('discardVaultOpening', {
+            'openingToken': openingToken,
+          });
         } catch (_) {
           // Never hide a completed signature/checkpoint behind cleanup failure.
           // Native one-use consumption, timed expiry and lock cleanup remain.
@@ -595,16 +725,20 @@ class NativeSecurity {
   }
 
   Future<Map<String, Object?>> protectVaultTerms(
-      Map<String, Object?> terms) async {
-    final raw = await _channel.invokeMethod<String>(
-        'protectVaultTerms', {'terms': jsonEncode(terms)});
+    Map<String, Object?> terms,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('protectVaultTerms', {
+      'terms': jsonEncode(terms),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> validateVaultRecord(
-      Map<String, Object?> record) async {
-    final raw = await _channel.invokeMethod<String>(
-        'validateVaultRecord', {'record': jsonEncode(record)});
+    Map<String, Object?> record,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('validateVaultRecord', {
+      'record': jsonEncode(record),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
@@ -616,22 +750,26 @@ class NativeSecurity {
   }
 
   Future<void> saveCovenantVaults(List<Map<String, Object?>> catalog) =>
-      _channel.invokeMethod<void>(
-          'saveCovenantVaults', {'catalog': jsonEncode(catalog)});
+      _channel.invokeMethod<void>('saveCovenantVaults', {
+        'catalog': jsonEncode(catalog),
+      });
 
   List<int> get _vaultDialogColors => [
-        KasVaultTheme.panel,
-        KasVaultTheme.detailText,
-        KasVaultTheme.mint
-      ].map((c) => c.toARGB32().toSigned(32)).toList();
+    KasVaultTheme.panel,
+    KasVaultTheme.detailText,
+    KasVaultTheme.mint,
+  ].map((c) => c.toARGB32().toSigned(32)).toList();
 
   Future<String?> exportVaultRecovery(Map<String, Object?> record) =>
-      _channel.invokeMethod<String>('exportVaultRecovery',
-          {'record': jsonEncode(record), 'dialogColors': _vaultDialogColors});
+      _channel.invokeMethod<String>('exportVaultRecovery', {
+        'record': jsonEncode(record),
+        'dialogColors': _vaultDialogColors,
+      });
 
   Future<Map<String, Object?>?> importVaultRecovery() async {
-    final raw = await _channel.invokeMethod<String>(
-        'importVaultRecovery', {'dialogColors': _vaultDialogColors});
+    final raw = await _channel.invokeMethod<String>('importVaultRecovery', {
+      'dialogColors': _vaultDialogColors,
+    });
     return raw == null
         ? null
         : (jsonDecode(raw) as Map).cast<String, Object?>();
@@ -664,12 +802,14 @@ class NativeSecurity {
 
   Future<Map<String, Object?>> signWyrmTransition(
     Map<String, Object?> request,
-    String reviewHash,
-  ) async {
+    String reviewHash, {
+    required Future<void> Function() verifyBeforeSigning,
+  }) async {
     final token = await _authorizeOperation(
       operation: "signWyrmTransition",
       binding: reviewHash,
     );
+    await verifyBeforeSigning();
     final raw = await _channel.invokeMethod<String>("signWyrmTransition", {
       "request": jsonEncode(request),
       "reviewHash": reviewHash,
@@ -688,37 +828,49 @@ class NativeSecurity {
   }
 
   Future<Map<String, Object?>> describeDotkMarket(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-        'describeDotkMarket', {'request': jsonEncode(request)});
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('describeDotkMarket', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> prepareKaspacomMarket(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-        'prepareKaspacomMarket', {'request': jsonEncode(request)});
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('prepareKaspacomMarket', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> prepareNftMarket(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-        'prepareNftMarket', {'request': jsonEncode(request)});
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('prepareNftMarket', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> prepareDotkMarket(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-        'prepareDotkMarket', {'request': jsonEncode(request)});
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('prepareDotkMarket', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> signDotkMarket(
-      Map<String, Object?> request, String reviewHash) async {
+    Map<String, Object?> request,
+    String reviewHash,
+  ) async {
     final token = await _authorizeOperation(
-        operation: 'signDotkMarket', binding: reviewHash);
+      operation: 'signDotkMarket',
+      binding: reviewHash,
+    );
     final raw = await _channel.invokeMethod<String>('signDotkMarket', {
       'request': jsonEncode(request),
       'reviewHash': reviewHash,
@@ -744,32 +896,43 @@ class NativeSecurity {
   }
 
   Future<Map<String, Object?>> prepareInscription(
-      Map<String, Object?> request) async {
+    Map<String, Object?> request,
+  ) async {
     if (['krc721', 'krc721-list'].contains(request['kind'])) {
       final client = http.Client();
       try {
-        await requireOfficialNftOwner(client, request['sender']! as String,
-            request['ticker']! as String, request['tokenId'].toString());
+        await requireOfficialNftOwner(
+          client,
+          request['sender']! as String,
+          request['ticker']! as String,
+          request['tokenId'].toString(),
+        );
       } finally {
         client.close();
       }
     }
-    final raw = await _channel.invokeMethod<String>(
-        'prepareInscription', {'request': jsonEncode(request)});
+    final raw = await _channel.invokeMethod<String>('prepareInscription', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
-  Future<Map<String, Object?>> prepareReveal(Map<String, Object?> request,
-      {bool kaspacomReview = false}) async {
+  Future<Map<String, Object?>> prepareReveal(
+    Map<String, Object?> request, {
+    bool kaspacomReview = false,
+  }) async {
     final raw = await _channel.invokeMethod<String>(
-        kaspacomReview ? 'prepareKaspacomReveal' : 'prepareReveal',
-        {'request': jsonEncode(request)});
+      kaspacomReview ? 'prepareKaspacomReveal' : 'prepareReveal',
+      {'request': jsonEncode(request)},
+    );
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> signReveal(
-      Map<String, Object?> request, String reviewHash,
-      {bool kaspacomReview = false}) async {
+    Map<String, Object?> request,
+    String reviewHash, {
+    bool kaspacomReview = false,
+  }) async {
     final token = await _authorizeOperation(
       operation: 'signReveal',
       binding: reviewHash,
@@ -857,14 +1020,19 @@ class NativeSecurity {
   }
 
   Future<Map<String, Object?>> preparePolicyTransaction(
-      Map<String, Object?> request) async {
+    Map<String, Object?> request,
+  ) async {
     final raw = await _channel.invokeMethod<String>(
-        'preparePolicyTransaction', {'request': jsonEncode(request)});
+      'preparePolicyTransaction',
+      {'request': jsonEncode(request)},
+    );
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> signPolicyTransaction(
-      Map<String, Object?> request, String reviewHash) async {
+    Map<String, Object?> request,
+    String reviewHash,
+  ) async {
     final token = await _authorizeOperation(
       operation: 'signPolicyTransaction',
       binding: reviewHash,
@@ -877,25 +1045,32 @@ class NativeSecurity {
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
-  Future<Map<String, Object?>> preparePskt(Map<String, Object?> request,
-      {bool kaspacomReview = false}) async {
+  Future<Map<String, Object?>> preparePskt(
+    Map<String, Object?> request, {
+    bool kaspacomReview = false,
+  }) async {
     final raw = await _channel.invokeMethod<String>(
-        kaspacomReview ? 'prepareKaspacomPskt' : 'preparePskt',
-        {'request': jsonEncode(request)});
+      kaspacomReview ? 'prepareKaspacomPskt' : 'preparePskt',
+      {'request': jsonEncode(request)},
+    );
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> describeTrestly(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-        'describeTrestly', {'request': jsonEncode(request)});
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('describeTrestly', {
+      'request': jsonEncode(request),
+    });
     return _trestlyResult(raw);
   }
 
   Future<Map<String, Object?>> prepareTrestly(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-        'prepareTrestly', {'request': jsonEncode(request)});
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('prepareTrestly', {
+      'request': jsonEncode(request),
+    });
     return _trestlyResult(raw);
   }
 
@@ -903,41 +1078,54 @@ class NativeSecurity {
     final result = (jsonDecode(raw!) as Map).cast<String, Object?>();
     if (result['profile'] != 'trestly-mainnet-v2') {
       throw StateError(
-          'Native swap component version mismatch. Update Kaspire before swapping.');
+        'Native swap component version mismatch. Update Kaspire before swapping.',
+      );
     }
     return result;
   }
 
   Future<Map<String, Object?>> signTrestly(
-      Map<String, Object?> request, String hash) async {
-    final token =
-        await _authorizeOperation(operation: 'signTrestly', binding: hash);
+    Map<String, Object?> request,
+    String hash,
+  ) async {
+    final token = await _authorizeOperation(
+      operation: 'signTrestly',
+      binding: hash,
+    );
     final raw = await _channel.invokeMethod<String>('signTrestly', {
       'request': jsonEncode(request),
       'reviewHash': hash,
-      'authorizationToken': token
+      'authorizationToken': token,
     });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> prepareKronTransfer(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-        'prepareKronTransfer', {'request': jsonEncode(request)});
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('prepareKronTransfer', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> prepareKcc20Plan(
-      Map<String, Object?> request) async {
-    final raw = await _channel.invokeMethod<String>(
-        'prepareKcc20Plan', {'request': jsonEncode(request)});
+    Map<String, Object?> request,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('prepareKcc20Plan', {
+      'request': jsonEncode(request),
+    });
     return (jsonDecode(raw!) as Map).cast<String, Object?>();
   }
 
   Future<Map<String, Object?>> signKcc20Plan(
-      Map<String, Object?> request, String reviewHash) async {
+    Map<String, Object?> request,
+    String reviewHash,
+  ) async {
     final token = await _authorizeOperation(
-        operation: 'signKcc20Plan', binding: reviewHash);
+      operation: 'signKcc20Plan',
+      binding: reviewHash,
+    );
     final raw = await _channel.invokeMethod<String>('signKcc20Plan', {
       'request': jsonEncode(request),
       'reviewHash': reviewHash,
@@ -947,8 +1135,10 @@ class NativeSecurity {
   }
 
   Future<Map<String, Object?>> signPskt(
-      Map<String, Object?> request, String reviewHash,
-      {bool kaspacomReview = false}) async {
+    Map<String, Object?> request,
+    String reviewHash, {
+    bool kaspacomReview = false,
+  }) async {
     final token = await _authorizeOperation(
       operation: 'signPskt',
       binding: reviewHash,
@@ -964,13 +1154,14 @@ class NativeSecurity {
 }
 
 class NativeWalletInfo {
-  const NativeWalletInfo(
-      {required this.id,
-      required this.address,
-      required this.name,
-      required this.kind,
-      required this.active,
-      required this.addresses});
+  const NativeWalletInfo({
+    required this.id,
+    required this.address,
+    required this.name,
+    required this.kind,
+    required this.active,
+    required this.addresses,
+  });
   factory NativeWalletInfo.fromJson(Map<String, Object?> json) =>
       NativeWalletInfo(
         id: json['id']!.toString(),
@@ -980,9 +1171,9 @@ class NativeWalletInfo {
         active: json['active'] == true,
         addresses: (json['addresses'] as List? ?? const [])
             .whereType<Map>()
-            .map((item) => NativeHdAddress.fromJson(
-                  item.cast<String, Object?>(),
-                ))
+            .map(
+              (item) => NativeHdAddress.fromJson(item.cast<String, Object?>()),
+            )
             .toList(),
       );
   final String id;
@@ -1033,28 +1224,27 @@ class NativeHdAddress {
     bool? used,
     bool? explicit,
     bool? receiveRotation,
-  }) =>
-      NativeHdAddress(
-        address: address,
-        derivationPath: derivationPath,
-        coinType: coinType,
-        account: account,
-        change: change,
-        index: index,
-        used: used ?? this.used,
-        explicit: explicit ?? this.explicit,
-        receiveRotation: receiveRotation ?? this.receiveRotation,
-      );
+  }) => NativeHdAddress(
+    address: address,
+    derivationPath: derivationPath,
+    coinType: coinType,
+    account: account,
+    change: change,
+    index: index,
+    used: used ?? this.used,
+    explicit: explicit ?? this.explicit,
+    receiveRotation: receiveRotation ?? this.receiveRotation,
+  );
 
   Map<String, Object?> toJson() => {
-        'address': address,
-        'derivationPath': derivationPath,
-        'coinType': coinType,
-        'account': account,
-        'change': change,
-        'index': index,
-        'used': used,
-        'explicit': explicit,
-        'receiveRotation': receiveRotation,
-      };
+    'address': address,
+    'derivationPath': derivationPath,
+    'coinType': coinType,
+    'account': account,
+    'change': change,
+    'index': index,
+    'used': used,
+    'explicit': explicit,
+    'receiveRotation': receiveRotation,
+  };
 }

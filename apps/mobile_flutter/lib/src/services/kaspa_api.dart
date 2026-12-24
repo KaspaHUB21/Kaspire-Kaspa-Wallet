@@ -2131,34 +2131,93 @@ class KaspaApi {
     }
   }
 
-  Future<String> waitForTransactionUtxos(
+  static const wyrmCommitAmountSompi = 100000000;
+
+  Future<String> waitForWyrmCommitOnOwnNode(
       String address, String transactionId) async {
     for (var attempt = 0; attempt < 45; attempt += 1) {
-      final selected = await transactionUtxos(address, transactionId);
+      final selected = await loadWyrmCommitOnOwnNode(address, transactionId);
       if (selected != null) return selected;
       await Future<void>.delayed(const Duration(seconds: 2));
     }
     throw KaspaApiException(
-        "The Wyrm action commit was not confirmed in time.");
+        "The Wyrm action commit is saved but the local node has not confirmed it. Retry the action to check the same commit.");
   }
 
-  Future<String?> transactionUtxos(String address, String transactionId) async {
-    final raw = await loadUtxos(address);
-    final decoded = jsonDecode(raw);
-    final selected = decoded is List
-        ? decoded
-            .where((item) =>
-                item is Map &&
-                item["outpoint"] is Map &&
-                (item["outpoint"]["transactionId"] ??
-                            item["outpoint"]["transaction_id"])
-                        ?.toString()
-                        .toLowerCase() ==
-                    transactionId.toLowerCase())
-            .toList()
-        : const [];
-    return selected.isEmpty ? null : jsonEncode(selected);
+  Future<String?> loadWyrmCommitOnOwnNode(
+      String address, String transactionId) async {
+    final txid = transactionId.toLowerCase();
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(txid)) {
+      throw KaspaApiException('Invalid saved Wyrm action commit ID.');
+    }
+    // Pin the covenant clock to Kaspire's Mainnet node independently of the
+    // wallet's general REST setting. Never fall back to another node here.
+    final decoded = await _get(
+      '/local-node/addresses/${Uri.encodeComponent(address)}/utxos',
+      endpoint: NetworkSettings.publicKaspaRestUrl,
+    );
+    if (decoded is! List) {
+      throw KaspaApiException('Invalid Wyrm commit response from the local node.');
+    }
+    final rows = decoded.whereType<Map>().where((row) {
+      final outpoint = row['outpoint'];
+      return outpoint is Map &&
+          (outpoint['transactionId'] ?? outpoint['transaction_id'])
+                  ?.toString()
+                  .toLowerCase() ==
+              txid &&
+          _strictWyrmCommitInt(outpoint['index']) == 0;
+    });
+    if (rows.isEmpty) return null;
+
+    // The native standard payment always places its recipient output at 0.
+    // Do not let the transition signer choose the change output instead.
+    final row = rows.first;
+    final entry = row['utxoEntry'];
+    final script = entry is Map ? entry['scriptPublicKey'] : null;
+    final scriptHex = script is Map ? script['scriptPublicKey'] : null;
+    final daa = entry is Map ? _strictWyrmCommitInt(entry['blockDaaScore']) : null;
+    if (rows.length != 1 ||
+        row['address']?.toString().toLowerCase() != address.toLowerCase() ||
+        entry is! Map ||
+        _strictWyrmCommitInt(entry['amount']) != wyrmCommitAmountSompi ||
+        entry['isCoinbase'] != false ||
+        entry['covenantId'] != null ||
+        entry['covenant_id'] != null ||
+        script is! Map ||
+        _strictWyrmCommitInt(script['version']) != 0 ||
+        scriptHex is! String ||
+        !RegExp(r'^(?:[0-9a-fA-F]{2})+$').hasMatch(scriptHex) ||
+        daa == null ||
+        daa <= 0) {
+      throw KaspaApiException(
+        'The local node returned an invalid Wyrm action output. The original commit remains saved.',
+      );
+    }
+    // The native signer also checks that the script pays the active wallet.
+    // Normalize representation so the two reads can be compared exactly.
+    return jsonEncode([
+      {
+        'address': address,
+        'outpoint': {'transactionId': txid, 'index': 0},
+        'utxoEntry': {
+          'amount': wyrmCommitAmountSompi,
+          'scriptPublicKey': {
+            'version': 0,
+            'scriptPublicKey': scriptHex.toLowerCase(),
+          },
+          'blockDaaScore': daa,
+          'isCoinbase': false,
+        },
+      }
+    ]);
   }
+
+  static int? _strictWyrmCommitInt(Object? value) => switch (value) {
+        int n => n,
+        String s when RegExp(r'^\d+$').hasMatch(s) => int.tryParse(s),
+        _ => null,
+      };
 
   static void validateUtxos(List<Object?> decoded, String address) {
     final seen = <String>{};
@@ -2433,6 +2492,23 @@ class KaspaApi {
     return tx['transaction_id'] == transactionId && tx['is_accepted'] == true;
   }
 
+  Future<bool> kaspaPayoutAccepted(String id, String address, int amount) async {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(id) || amount <= 0) return false;
+    final response = await _client.get(Uri.parse('$baseUrl/local-node/transactions/$id'))
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode != 200) return false;
+    final tx = _map(jsonDecode(response.body));
+    if (tx['transaction_id'] != id || tx['is_accepted'] != true || tx['outputs'] is! List) return false;
+    var paid = BigInt.zero;
+    for (final entry in (tx['outputs'] as List).whereType<Map>()) {
+      if ((entry['script_public_key_address'] ?? entry['address']) != address) continue;
+      final value = BigInt.tryParse('${entry['amount']}');
+      if (value == null || value <= BigInt.zero) return false;
+      paid += value;
+    }
+    return paid == BigInt.from(amount);
+  }
+
   Future<bool> _waitForAcceptedTransaction(String transactionId) async {
     for (var attempt = 0; attempt < 12; attempt += 1) {
       try {
@@ -2456,9 +2532,9 @@ class KaspaApi {
     return false;
   }
 
-  Future<Object?> _get(String path) async {
+  Future<Object?> _get(String path, {String? endpoint}) async {
     final response = await _client
-        .get(Uri.parse('$baseUrl$path'))
+        .get(Uri.parse('${endpoint ?? baseUrl}$path'))
         .timeout(const Duration(seconds: 12));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw KaspaApiException('Kaspa API returned ${response.statusCode}');

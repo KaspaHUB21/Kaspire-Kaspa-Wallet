@@ -1,7 +1,7 @@
 export const currentRelease = {
-  version: "0.11.158",
-  build: 306,
-  sha256: "2707b6b0a98ca6342f6540d6061d40863086bd84d6ca7290dde82d2f37abaaa1",
+  version: "0.11.163",
+  build: 311,
+  sha256: "7bb20e51f45fd98d58720fd9a6783649ad84b10178fdbb03a88c05708363b336",
 } as const;
 
 export const iosRelease = {

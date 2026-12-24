@@ -166,6 +166,9 @@ class MainActivity : FlutterFragmentActivity() {
     private val operationAuthorizations = mutableMapOf<String, OperationAuthorization>()
     private val nativeReviewSummaries = mutableMapOf<String, NativeReviewSummary>()
     private val nativeReviewOperations = setOf(
+        "otsSignFunding",
+        "otsSignWithdrawal",
+        "signZkasPayment",
         "signTrestly",
         "signHiddenKas",
         "signTransaction",
@@ -260,6 +263,12 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
+                    // Power settings belong to Android and must not wait on a ZKAS node request.
+                    "zkasBatteryOptimized" -> result.success(ZkasBatterySettings.isOptimized(this))
+                    "zkasOpenBatterySettings" -> result.success(ZkasBatterySettings.open(this))
+                    "zkasIdentity", "zkasOpen", "zkasStatus", "zkasPrepare", "zkasSubmit", "zkasBackground", "zkasLeave", "zkasPayoutAccepted",
+                    "zkasSwapJournalRead", "zkasSwapJournalWrite", "zkasRecheckHistory" ->
+                        zkasCall(call, result)
                     "initializeVault" -> { ensureVaultKey(); migrateLegacyWallet(); result.success(null) }
                     "getTangemDiagnostic" -> result.success(tangemDiagnosticJson().toString())
                     "clearTangemDiagnostic" -> {
@@ -488,6 +497,61 @@ class MainActivity : FlutterFragmentActivity() {
                             "signTransaction",
                             result,
                         )
+                    }
+                    "otsSupported" -> result.success(OtsTn10Core.available)
+                    "otsRead", "otsDraft", "otsPrepareFunding", "otsSignFunding",
+                    "otsReviewWithdrawal", "otsSignWithdrawal", "otsSaved" -> {
+                        check(call.argument<String>("network") == OtsTn10Vault.NETWORK) {
+                            "OTS Vault is restricted to Kaspa Testnet 10"
+                        }
+                        check(OtsTn10Core.available && internalNexusUnlocked &&
+                            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                            "Open and unlock the TN10 test wallet first"
+                        }
+                        val address = call.argument<String>("owner") ?: error("Missing TN10 account")
+                        val id = activeWalletId() ?: error("No active signing wallet")
+                        check(address.startsWith("kaspatest:") && controlsAddress(id, address)) {
+                            "A locally controlled TN10 account is required"
+                        }
+                        val vault = OtsTn10Vault(this, address)
+                        when (call.method) {
+                            "otsRead" -> result.success(vault.summary()?.toString())
+                            "otsDraft" -> result.success(vault.draft((call.argument<Number>("amount") ?: error("Missing amount")).toLong()).toString())
+                            "otsPrepareFunding", "otsSignFunding" -> {
+                                val request = vault.fundingRequest(call.argument<String>("utxos") ?: error("Missing TN10 UTXOs"),
+                                    call.argument<Double>("feeRate") ?: error("Missing fee rate"))
+                                if (call.method == "otsPrepareFunding") {
+                                    resultPreparedFromCore(SecureCore.prepareTransaction(request), "otsSignFunding", result)
+                                } else {
+                                    val hash = call.argument<String>("reviewHash") ?: error("Missing funding review")
+                                    requireAuthorization(call, "otsSignFunding", hash)
+                                    val signed = withDecryptedSecret(address) { SecureCore.signTransaction(it, request, hash) }
+                                    result.success(vault.recordFunding(parseCore(signed)).toString())
+                                }
+                            }
+                            "otsReviewWithdrawal" -> {
+                                val review = vault.review(call.argument<String>("utxos") ?: error("Missing TN10 UTXO"))
+                                synchronized(authorizationLock) {
+                                    val now = System.currentTimeMillis()
+                                    nativeReviewSummaries.entries.removeIf { it.value.expiresAt <= now }
+                                    val message = "TN10 OTS Vault · Full withdrawal\n" +
+                                        "To: ${review.getString("destination")}\n" +
+                                        "Receive ${review.getLong("amountSompi")} sompi\n" +
+                                        "Network fee ${review.getLong("feeSompi")} sompi\n" +
+                                        "This consumes the device-only key. A retry can only resend this exact payment."
+                                    nativeReviewSummaries[review.getString("reviewHash")] =
+                                        NativeReviewSummary("otsSignWithdrawal", message, now + 5 * 60_000L, false)
+                                }
+                                result.success(review.toString())
+                            }
+                            "otsSignWithdrawal" -> {
+                                val hash = call.argument<String>("reviewHash") ?: error("Missing payout review")
+                                requireAuthorization(call, "otsSignWithdrawal", hash)
+                                result.success(vault.withdraw(
+                                    call.argument<String>("utxos") ?: error("Missing TN10 UTXO"), hash).toString())
+                            }
+                            "otsSaved" -> result.success(vault.saved().toString())
+                        }
                     }
                     "prepareKaspacomCommit" -> {
                         val request = call.argument<String>("request") ?: error("Missing request")
@@ -2929,6 +2993,11 @@ class MainActivity : FlutterFragmentActivity() {
         val json = parseCore(raw)
         val reviewHash = json.getString("reviewHash")
         val summary = when (operation) {
+            "otsSignFunding" ->
+                "TN10 OTS Vault · Fund device-only test vault\n" +
+                    "From ${json.getString("sender")}\nTo ${json.getString("recipient")}\n" +
+                    "Deposit ${json.getLong("amountSompi")} sompi\nNetwork fee ${json.getLong("feeSompi")} sompi\n" +
+                    "No recovery from the regular wallet seed. Use only disposable test KAS."
             "signHiddenKas" ->
                 "Public-key-hidden KAS · Kaspa Mainnet · experimental\n" +
                     "Recipient ${json.getString("recipient")}\nAmount ${json.getLong("amountSompi")} sompi\n" +
@@ -3091,6 +3160,119 @@ class MainActivity : FlutterFragmentActivity() {
         val json = JSONObject(raw)
         if (json.has("error")) error(json.getString("error"))
         return json
+    }
+
+    private val zkasExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // Accessed only from zkasExecutor. A failed disk commit cannot be retried
+    // against potentially uncommitted in-memory SharedPreferences state.
+    private val zkasSwapJournalFailed = mutableSetOf<String>()
+
+    private fun zkasSwapJournal(id: String, address: String, value: String?): String? {
+        val scope = "kaspire-zkas-swap:v1:$address"
+        val key = walletKey(id, "zkas_swap_v1.$address")
+        val prefs = preferences()
+        check(key !in zkasSwapJournalFailed) { "Swap recovery storage is unavailable. Restart the app before continuing." }
+        if (value != null) {
+            check(value.length <= 1_000_000) { "Swap recovery history is too large. Existing data was preserved." }
+            val rows = JSONArray(value)
+            check(rows.length() <= 2000) { "Swap recovery history is too large. Existing data was preserved." }
+            val sealed = encryptedRecovery(value, scope, id, 1_000_000)
+            check(id == activeWalletId()) { "The selected wallet changed." }
+            val saved = try { prefs.edit().putString(key, sealed).commit() }
+            catch (_: Exception) { false }
+            if (!saved) zkasSwapJournalFailed.add(key)
+            check(saved) { "Swap recovery storage could not be committed. No new deposit was sent." }
+            return null
+        }
+        val raw = prefs.getString(key, null) ?: return null
+        val box = JSONObject(raw)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, ensureVaultKey(), GCMParameterSpec(128,
+            Base64.decode(box.getString("iv"), Base64.NO_WRAP)))
+        cipher.updateAAD("$scope:$id".toByteArray(Charsets.UTF_8))
+        val plain = cipher.doFinal(Base64.decode(box.getString("ciphertext"), Base64.NO_WRAP))
+        return try { plain.toString(Charsets.UTF_8) } finally { plain.fill(0) }
+    }
+
+    private fun zkasCall(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
+        val context = applicationContext
+        val method = call.method
+        val address = call.argument<String>("walletAddress")
+        val id = activeWalletId()
+        if (method != "zkasLeave" && (id == null || address == null || !controlsAddress(id, address))) {
+            result.error("ZKAS_WALLET", "ZKAS requires the selected local seed or private-key wallet.", null)
+            return
+        }
+        val binding = if (method == "zkasSubmit") {
+            (call.argument<String>("reviewHash") ?: error("Missing ZKAS review")).also {
+                requireAuthorization(call, "signZkasPayment", it)
+            }
+        } else null
+        zkasExecutor.execute {
+            try {
+                val value: String? = if (method == "zkasLeave") {
+                    ZkasAndroid.setForeground(false, call.argument<Boolean>("transientPause") == true)
+                    null
+                } else {
+                    check(id != null && id == activeWalletId() && address != null && controlsAddress(id, address)) {
+                        "The selected wallet changed."
+                    }
+                    val token = ZkasAndroid.walletToken(context, id)
+                    when (method) {
+                        "zkasSwapJournalRead" -> zkasSwapJournal(id, address, null)
+                        "zkasSwapJournalWrite" -> zkasSwapJournal(id, address,
+                            call.argument<String>("value") ?: error("Missing swap recovery history."))
+                        "zkasIdentity" -> withDecryptedSecret { ZkasAndroid.identity(it).address }
+                        "zkasOpen" -> {
+                            val account = withDecryptedSecret { ZkasAndroid.identity(it) }
+                            ZkasAndroid.publicStatus(context, token, ZkasAndroid.open(context, token, account))
+                        }
+                        "zkasStatus" -> ZkasAndroid.publicStatus(context, token, ZkasAndroid.status(context, token))
+                        "zkasRecheckHistory" -> {
+                            val account = withDecryptedSecret { ZkasAndroid.identity(it) }
+                            ZkasAndroid.recheckHistory(context, token, account.address)
+                            null
+                        }
+                        "zkasPayoutAccepted" -> ZkasAndroid.payoutAccepted(context, token,
+                            call.argument<String>("txid") ?: "", call.argument<String>("recipient") ?: "",
+                            call.argument<String>("amount")?.toLongOrNull() ?: 0L).toString()
+                        "zkasBackground" -> ZkasAndroid.backgroundPreference(context, call.argument<String>("choice"))
+                        "zkasPrepare" -> {
+                            val account = withDecryptedSecret { ZkasAndroid.identity(it) }
+                            val plan = ZkasAndroid.prepare(context, token, account,
+                                call.argument<String>("recipient") ?: "", call.argument<String>("amount") ?: "",
+                                call.argument<Number>("depositDeadline")?.toLong())
+                            synchronized(authorizationLock) {
+                                nativeReviewSummaries[plan.binding] = NativeReviewSummary(
+                                    "signZkasPayment",
+                                    "ZKAS Mainnet shielded payment\nRecipient ${plan.recipient}\nAmount ${plan.amount} sompi · Maximum fee ${plan.fee} sompi",
+                                    System.currentTimeMillis() + 120_000L,
+                                )
+                            }
+                            JSONObject().put("reviewHash", plan.binding).put("recipient", plan.recipient)
+                                .put("amount", plan.amount).put("fee", plan.fee).toString()
+                        }
+                        "zkasSubmit" -> {
+                            val plan = ZkasAndroid.takePlan(token, binding ?: error("Missing ZKAS review"))
+                            ZkasAndroid.submit(context, plan) { request ->
+                                check(id == activeWalletId()) { "The selected wallet changed." }
+                                withDecryptedSecret { ZkasNative.signPayment(it, request) }
+                            }
+                        }
+                        else -> error("Invalid ZKAS operation")
+                    }
+                }
+                runOnUiThread { result.success(value) }
+            } catch (e: ZkasOpeningPending) {
+                runOnUiThread { result.error("ZKAS_OPENING", e.message, null) }
+            } catch (e: LinkageError) {
+                runOnUiThread { result.error("ZKAS_ENGINE", "The local ZKAS engine is unavailable in this build.", null) }
+            } catch (e: Exception) {
+                val message = if (e is IllegalStateException) e.message
+                    else "The local ZKAS node or engine is not ready yet."
+                runOnUiThread { result.error("ZKAS", message, null) }
+            }
+        }
     }
 
     private fun preferences() = getSharedPreferences(preferencesName, MODE_PRIVATE)

@@ -2030,26 +2030,17 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
       throw const FormatException("The session wallet is watch-only.");
     }
     final cell = rawCell.cast<String, Object?>();
-    final api = KaspaApi();
+    final api = widget.dappApiFactory?.call() ??
+        KaspaApi(baseUrl: NetworkSettings.publicKaspaRestUrl);
     setStage("live Covenant cell verification");
     await api.verifyWyrmCell(cell);
     final covenantId = cell["covenantId"]?.toString() ?? "";
     final commitKey = _wyrmCommitKey(covenantId, action);
     final preferences = await SharedPreferences.getInstance();
     String? commitTransactionId = preferences.getString(commitKey);
-    String? actionUtxosJson;
     Map<String, Object?>? commitReview;
 
-    setStage("saved DAA commit recovery");
-    if (commitTransactionId != null) {
-      actionUtxosJson =
-          await api.transactionUtxos(address, commitTransactionId);
-      if (actionUtxosJson == null) {
-        await preferences.remove(commitKey);
-        commitTransactionId = null;
-      }
-    }
-
+    final isNewCommit = commitTransactionId == null;
     if (commitTransactionId == null) {
       setStage("DAA commit preparation");
       final funding =
@@ -2057,7 +2048,7 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
       final commit = <String, Object?>{
         "sender": address,
         "recipient": address,
-        "amountSompi": 100000000,
+        "amountSompi": KaspaApi.wyrmCommitAmountSompi,
         "feeRate": funding[1] as double,
         "utxosJson": funding[0] as String,
         "sendAll": false,
@@ -2082,6 +2073,13 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
       final signedCommit = await _security.signTransaction(
           commit, commitReview["reviewHash"] as String);
       commitTransactionId = signedCommit["transactionId"] as String;
+      // The node may accept the commit even when the response is lost.
+      // Persist its ID first; neither lookup misses nor errors create a replacement.
+      setStage("saving DAA commit");
+      if (!await preferences.setString(commitKey, commitTransactionId)) {
+        throw const FormatException(
+            "Could not save the DAA commit. Nothing was sent.");
+      }
       setStage("DAA commit broadcast");
       final broadcastId = await api.broadcast(
         signedCommit["submitJson"] as String,
@@ -2091,20 +2089,23 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
         throw const FormatException(
             "Node returned a mismatching Wyrm commit ID.");
       }
-      await preferences.setString(commitKey, commitTransactionId);
       await _recordWyrmActivitySafely(
         wallet: address,
         transactionId: commitTransactionId,
         operationLabel: "Covenant Wyrm Action Commit",
         stateLabel: "${_wyrmActionLabel(action)} · DAA clock commit",
       );
-      setStage("DAA commit confirmation");
-      actionUtxosJson =
-          await api.waitForTransactionUtxos(address, commitTransactionId);
     }
 
+    setStage(
+        isNewCommit ? "DAA commit confirmation" : "saved DAA commit recovery");
+    final actionUtxosJson = isNewCommit
+        ? await api.waitForWyrmCommitOnOwnNode(address, commitTransactionId)
+        : await api.loadWyrmCommitOnOwnNode(address, commitTransactionId);
     if (actionUtxosJson == null) {
-      throw const FormatException("The saved DAA commit is not spendable.");
+      throw const FormatException(
+        "The saved DAA commit output is not available on the local node. No replacement was sent. Retry the action to check the same commit.",
+      );
     }
     final transition = <String, Object?>{
       "sender": address,
@@ -2143,9 +2144,23 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
           code: 4001);
       return;
     }
-    setStage("Covenant transition signing");
+    final approvedCommitId = commitTransactionId;
+    setStage("Covenant transition device authorization");
     final signed = await _security.signWyrmTransition(
-        transition, review["reviewHash"] as String);
+      transition,
+      review["reviewHash"] as String,
+      verifyBeforeSigning: () async {
+        setStage("DAA commit verification before signing");
+        final verifiedActionUtxos =
+            await api.loadWyrmCommitOnOwnNode(address, approvedCommitId);
+        if (verifiedActionUtxos != actionUtxosJson) {
+          throw const FormatException(
+            "The saved DAA commit output changed or is no longer available on the local node. Nothing was signed and no replacement was sent. Retry the action to review the same commit again.",
+          );
+        }
+        setStage("Covenant transition signing");
+      },
+    );
     final transactionId = signed["transactionId"] as String;
     setStage("Toccata wRPC broadcast and own-node verification");
     await api.broadcastKcc20(signed["wrpcJson"] as String,

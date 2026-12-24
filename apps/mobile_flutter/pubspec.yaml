@@ -1,7 +1,7 @@
 name: kasvault_wallet
 description: Android-first Kaspa wallet with a native Rust signing boundary.
 publish_to: none
-version: 0.11.158+306
+version: 0.11.163+311
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -36,6 +36,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/zkas_explorer/
+    - assets/swap/
     - assets/explorer/
     - assets/trestly/LICENSE
     - assets/vaults/
