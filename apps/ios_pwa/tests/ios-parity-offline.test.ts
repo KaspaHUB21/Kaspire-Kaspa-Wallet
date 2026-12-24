@@ -61,7 +61,7 @@ test('Wyrm retries reuse the original commit, recheck its exact output and rejec
  const io={
   own:async(path:string)=>{
    if(path.endsWith(cellTx))return {transaction_id:cellTx,is_accepted:true,outputs:[{index:0,covenant_id:covenant,amount:100000000,script_public_key:'aabb',script_public_key_address:escrow}]};
-   if(path.includes(escrow))return [{outpoint:{transactionId:cellTx,index:0},utxoEntry:{amount:100000000,isCoinbase:false,scriptPublicKey:{scriptPublicKey:'aabb'}}}];
+   if(decodeURIComponent(path).includes(escrow))return [{outpoint:{transactionId:cellTx,index:0},utxoEntry:{amount:100000000,isCoinbase:false,scriptPublicKey:{scriptPublicKey:'aabb'}}}];
    if(!ready)return [];
    commitReads++;
    return [{address:buyer,outpoint:{transactionId:commit,index:0},utxoEntry:{amount:100000000,isCoinbase:false,

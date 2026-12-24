@@ -83,6 +83,7 @@ export class EscrowCheckout{
   return response;
  }
  async buy(row:Row){
+  if(this.h.context.wallet.kind==='watch'||this.h.context.row?.watchOnly)throw Error('Choose a signing wallet for an escrow purchase.');
   const quote=escrowQuote(row,this.buyer),funding=await this.io.spending(this.buyer);
   await this.auth();
   const reservation=await this.call('reserve',quote);
