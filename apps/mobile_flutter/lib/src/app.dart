@@ -11,8 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'number_format.dart';
 import 'kaspa_address.dart';
 import 'screens/home_shell.dart';
+import 'screens/genesis_zero_tn10_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'services/dapp_session_service.dart';
+import 'services/genesis_zero_collection_link.dart';
 import 'services/dapp_kcc20_payment.dart';
 import 'services/dapp_pskt_request.dart';
 import 'services/pskt_token_review.dart';
@@ -66,6 +68,11 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
   KaspaNetwork? _lastDappNetwork;
   final Map<String, int> _lastDappBalances = {};
   bool _locked = false;
+  String? _pendingGenesisLink;
+  String? _openGenesisLink;
+  String? _genesisWallet;
+  bool _genesisFrameQueued = false;
+  bool _genesisNetworkNotice = false;
 
   void _lockWallet() {
     unawaited(_security.lockWindowsSession());
@@ -87,6 +94,9 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
       (event) => _enqueueDapp(() => _handleRequest(event)),
     );
     _linkSubscription = _appLinks.uriLinkStream.listen(_queueAppLink);
+    if (genesisZeroLinksSupported) {
+      NetworkSettings.network.addListener(_scheduleGenesisLink);
+    }
     unawaited(_loadInitialAppLink());
     _dapps.initialize();
     _dappRecoveryTimer = Timer.periodic(const Duration(seconds: 2), (_) {
@@ -109,6 +119,9 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (genesisZeroLinksSupported) {
+      NetworkSettings.network.removeListener(_scheduleGenesisLink);
+    }
     WindowsSecurityDialogs.dispose();
     unawaited(_security.setInternalNexusUnlocked(false));
     WidgetsBinding.instance.removeObserver(this);
@@ -270,6 +283,16 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
   }
 
   void _queueAppLink(Uri link) {
+    if (genesisZeroLinksSupported && link.host == GenesisZeroCollectionLink.host) {
+      final text = link.toString();
+      if (GenesisZeroCollectionLink.parse(text) != null &&
+          _openGenesisLink != text) {
+        _pendingGenesisLink = text;
+        _genesisNetworkNotice = false;
+        _scheduleGenesisLink();
+      }
+      return;
+    }
     // Every payment uses the same wake URL. It is not a one-time pairing URI
     // and must not wait behind the approval operation it is meant to wake.
     if (DappSessionService.isWakeLink(link)) {
@@ -282,6 +305,41 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
       _handledAppLinks.remove(_handledAppLinks.first);
     }
     unawaited(_handleLink(link));
+  }
+
+  void _scheduleGenesisLink() {
+    if (_pendingGenesisLink == null || _genesisFrameQueued || !mounted) return;
+    _genesisFrameQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _genesisFrameQueued = false;
+      final link = _pendingGenesisLink;
+      final address = _genesisWallet;
+      final nav = _navigatorKey.currentState;
+      if (!mounted || _locked || link == null || address == null || nav == null) return;
+      if (!genesisZeroEnabled(NetworkSettings.network.value)) {
+        if (!_genesisNetworkNotice) {
+          _genesisNetworkNotice = true;
+          ScaffoldMessenger.maybeOf(nav.context)?.showSnackBar(const SnackBar(
+            content: Text('Switch to Testnet 10 to open the Genesis Zero collection.'),
+          ));
+        }
+        return;
+      }
+      _pendingGenesisLink = null;
+      _openGenesisLink = link;
+      final sender = NetworkSettings.addressForNetwork(address);
+      unawaited(nav.push<void>(MaterialPageRoute(
+        builder: (_) => GenesisZeroTn10Screen(
+          initialCollectionLink: link,
+          sender: sender,
+          walletCurrent: () => mounted && !_locked && _genesisWallet == address &&
+            genesisZeroEnabled(NetworkSettings.network.value),
+        ),
+      )).whenComplete(() {
+        if (_openGenesisLink == link) _openGenesisLink = null;
+      }));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _loadInitialAppLink() async {
@@ -2585,6 +2643,10 @@ class _KasVaultAppState extends State<KasVaultApp> with WidgetsBindingObserver {
                                 ]))));
               }
               final address = snapshot.data;
+              if (genesisZeroLinksSupported) {
+                _genesisWallet = _locked ? null : address;
+                _scheduleGenesisLink();
+              }
               if (address != null && _locked) {
                 return WalletUnlockScreen(
                   availableMethods: _security.walletUnlockMethods,

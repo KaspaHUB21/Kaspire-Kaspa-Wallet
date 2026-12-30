@@ -8,6 +8,7 @@ import '../widgets/krc20_locked_balance.dart';
 import '../widgets/asset_discovery_notice.dart';
 import 'covenant_vault_screen.dart';
 import 'ots_tn10_screen.dart';
+import 'genesis_zero_tn10_screen.dart';
 import '../services/ots_tn10_service.dart';
 import '../widgets/hub21_material.dart';
 import '../widgets/neptune_material.dart';
@@ -38,6 +39,9 @@ import 'dotk_name_screen.dart';
 import 'k_agora_screen.dart';
 import 'kasparocket_screen.dart';
 import 'kasseal_screen.dart';
+import 'dagdex_tn10_screen.dart';
+import '../services/dagdex_tn10_catalog.dart';
+import '../services/dagdex_tn10.dart';
 import 'kasforge_screen.dart';
 import 'kforge_screen.dart';
 import '../widgets/kaspire_brand.dart';
@@ -339,6 +343,8 @@ class _WalletScreenState extends State<WalletScreen> {
         ...account.networkAddresses,
         widget.address,
         account.primaryAddress,
+        if (dagDexTn10Enabled)
+          NetworkSettings.addressForNetwork(widget.address),
       }.map(ActivityStore().load),
     ).then((lists) => lists.expand((items) => items).toList());
   }
@@ -537,7 +543,10 @@ class _WalletScreenState extends State<WalletScreen> {
             ],
             if (session.historyCheckError case final error?) ...[
               const SizedBox(height: 8),
-              Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             ],
             const SizedBox(height: 16),
             _WalletActionGrid(
@@ -656,6 +665,31 @@ class _WalletScreenState extends State<WalletScreen> {
                           ),
                         ),
                       ),
+                    ),
+                  ),
+                if (genesisZeroEnabled(NetworkSettings.network.value))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.collections_bookmark_outlined),
+                      label: const Text('Genesis Zero · TN10'),
+                      onPressed: () {
+                        final sender = NetworkSettings.addressForNetwork(
+                          widget.address,
+                        );
+                        _openFeature<void>(
+                          GenesisZeroTn10Screen(
+                            sender: sender,
+                            walletCurrent: () =>
+                                mounted &&
+                                NetworkSettings.isTestnet &&
+                                NetworkSettings.addressForNetwork(
+                                      widget.address,
+                                    ) ==
+                                    sender,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 const SizedBox(height: 32),
@@ -893,7 +927,37 @@ class _AssetOverview extends StatelessWidget {
                       (asset) => WalletAssetRow(
                         asset: asset,
                         hideAmount: hideAmounts,
-                        onTap: asset.standard == 'kforge-kcc20'
+                        onTap: asset.standard == 'dagdex-kcc20'
+                            ? () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (detailContext) => Krc20TokenDetailScreen(
+                                    asset: asset,
+                                    usdToFiat: data.usdToFiat,
+                                    fiatCode: data.fiatCode,
+                                    fiatSymbol: data.fiatSymbol,
+                                    onSend: null,
+                                    onSwap:
+                                        dagDexTn10Enabled &&
+                                            DagDexRoute.byToken.containsKey(
+                                              asset.covenantId,
+                                            )
+                                        ? () => Navigator.of(detailContext).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) => DagDexTn10Screen(
+                                                sender:
+                                                    NetworkSettings.addressForNetwork(
+                                                      address,
+                                                    ),
+                                                initialTokenId:
+                                                    asset.covenantId,
+                                              ),
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              )
+                            : asset.standard == 'kforge-kcc20'
                             ? () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) => KForgeScreen(

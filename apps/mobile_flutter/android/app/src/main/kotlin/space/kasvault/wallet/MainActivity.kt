@@ -254,12 +254,43 @@ class MainActivity : FlutterFragmentActivity() {
     private val bip39WordSet: Set<String> by lazy { bip39Words.toHashSet() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setIntent(genesisLinkIntent(intent))
         installTangemCrashRecorder()
         super.onCreate(savedInstanceState)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(genesisLinkIntent(intent) ?: intent)
+    }
+
+    // app_links handles VIEW, not text shares. Accept only the specific
+    // public collection route; never forward other text or an external URI.
+    private fun genesisLinkIntent(incoming: Intent?): Intent? {
+        if (incoming?.action != Intent.ACTION_SEND || incoming.type != "text/plain") return incoming
+        val text = try {
+            incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
+        } catch (_: RuntimeException) {
+            null
+        }
+        if (text == null || !Regex("https://kasgenesiszero[.]com/?#col/[0-9a-fA-F]{64}").matches(text)) {
+            return incoming
+        }
+        return Intent(Intent.ACTION_VIEW, android.net.Uri.parse(text)).setFlags(incoming.flags)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val genesisCompiler = GenesisZeroOfflineCompiler(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "space.kaspire/genesis_zero")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "inspect" || call.argument<String>("network") != "testnet-10") {
+                    result.notImplemented()
+                } else {
+                    val json = call.argument<String>("publicBodies")
+                    if (json == null) result.error("GENESIS_REQUEST", "Public bodies required.", null)
+                    else genesisCompiler.verify(json, result)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
             try {
                 when (call.method) {

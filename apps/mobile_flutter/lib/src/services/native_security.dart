@@ -1144,6 +1144,27 @@ class NativeSecurity {
       binding: reviewHash,
       kaspacomReview: kaspacomReview,
     );
+    return _signApprovedPskt(request, reviewHash, token);
+  }
+
+  Future<Map<String, Object?>> signPsktGuarded(
+    Map<String, Object?> request,
+    String reviewHash, {
+    required bool Function() stillCurrent,
+  }) async {
+    if (!stillCurrent()) throw StateError('The selected wallet or network changed.');
+    final token = await _authorizeOperation(
+      operation: 'signPskt', binding: reviewHash, fresh: true,
+    );
+    if (!stillCurrent()) throw StateError('The selected wallet or network changed.');
+    return _signApprovedPskt(request, reviewHash, token);
+  }
+
+  Future<Map<String, Object?>> _signApprovedPskt(
+    Map<String, Object?> request,
+    String reviewHash,
+    String token,
+  ) async {
     final raw = await _channel.invokeMethod<String>('signPskt', {
       'request': jsonEncode(request),
       'reviewHash': reviewHash,

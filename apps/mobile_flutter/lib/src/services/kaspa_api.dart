@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'kns_holdings_loader.dart';
 import 'dotk_service.dart';
 import 'kasparocket_service.dart';
 import 'kasseal_service.dart';
+import 'dagdex_tn10.dart';
 import 'dex_display_price.dart';
 import 'kasforge_service.dart';
 import 'kforge_service.dart';
@@ -48,8 +50,8 @@ class KaspaApi {
     this.kasvioBaseUrl = 'https://kasvio.network',
     this.toccataBroadcastUrl =
         'https://gothdag.kaslab.space/api/covenant-broadcast',
-  })  : _baseUrlOverride = baseUrl,
-        _client = client ?? http.Client();
+  }) : _baseUrlOverride = baseUrl,
+       _client = client ?? http.Client();
 
   final http.Client _client;
   final String? _baseUrlOverride;
@@ -60,10 +62,12 @@ class KaspaApi {
   final String knsIndexerBaseUrl;
   final String krc721IndexerBaseUrl;
   final String krc721ReadBaseUrl;
-  Krc721Reads get nftReads => Krc721Reads(_client,
-      localBase: krc721ReadBaseUrl,
-      officialBase: krc721IndexerBaseUrl,
-      metadataBase: nftMetadataBaseUrl);
+  Krc721Reads get nftReads => Krc721Reads(
+    _client,
+    localBase: krc721ReadBaseUrl,
+    officialBase: krc721IndexerBaseUrl,
+    metadataBase: nftMetadataBaseUrl,
+  );
   final String krc721CacheBaseUrl;
   final String kaspaComBaseUrl;
   final String nftMetadataBaseUrl;
@@ -72,50 +76,86 @@ class KaspaApi {
   final String kasvioBaseUrl;
   KronHoldings get kronHoldings =>
       KronHoldings(_client, indexer: kronIndexerBaseUrl, kasvio: kasvioBaseUrl);
-  Kcc20StandardService get standardKcc20 => Kcc20StandardService(_client,
-      base: '$kasvioBaseUrl/api/kcc20/v4',
-      node: '$baseUrl/local-node',
-      kascovBase: kascovBaseUrl);
-  Future<Kcc20CellRecord?> loadKcc20BorrowedReceive(String recipient,
-          String cid, int amount, Kcc20CellRecord first, String templateId,
-          {bool Function()? isCancelled}) =>
-      standardKcc20.forPayment.borrowedReceive(
-          recipient, cid, amount, first, templateId,
-          isCancelled: isCancelled);
+  Kcc20StandardService get standardKcc20 => Kcc20StandardService(
+    _client,
+    base: '$kasvioBaseUrl/api/kcc20/v4',
+    node: '$baseUrl/local-node',
+    kascovBase: kascovBaseUrl,
+  );
+  Future<Kcc20CellRecord?> loadKcc20BorrowedReceive(
+    String recipient,
+    String cid,
+    int amount,
+    Kcc20CellRecord first,
+    String templateId, {
+    bool Function()? isCancelled,
+  }) => standardKcc20.forPayment.borrowedReceive(
+    recipient,
+    cid,
+    amount,
+    first,
+    templateId,
+    isCancelled: isCancelled,
+  );
   Future<List<Kcc20CellRecord>> loadStandardKcc20SigningCells(
-          String address, String covenantId, int amount,
-          {bool allowCompound = false}) =>
-      standardKcc20.forPayment.signingCells(address, covenantId, amount,
-          allowCompound: allowCompound);
+    String address,
+    String covenantId,
+    int amount, {
+    bool allowCompound = false,
+  }) => standardKcc20.forPayment.signingCells(
+    address,
+    covenantId,
+    amount,
+    allowCompound: allowCompound,
+  );
   Future<Kcc20Step> loadStandardKcc20SigningBatch(
-          String address, String covenantId, int amount,
-          {bool Function()? isCancelled,
-          void Function(String)? onProgress,
-          String? sourceStandard,
-          bool fullPlan = false}) =>
-      sourceStandard == 'kasparocket-kcc20'
-          ? KaspaRocketService(client: _client, mainnet: true).signingBatch(
-              address, covenantId, amount,
-              isCancelled: isCancelled,
-              onProgress: onProgress,
-              fullPlan: fullPlan)
-          : standardKcc20.forPayment.signingBatch(address, covenantId, amount,
-              isCancelled: isCancelled,
-              onProgress: onProgress,
-              kassealOwnerOnly: sourceStandard == 'kasseal-kcc20',
-              fullPlan: fullPlan);
+    String address,
+    String covenantId,
+    int amount, {
+    bool Function()? isCancelled,
+    void Function(String)? onProgress,
+    String? sourceStandard,
+    bool fullPlan = false,
+  }) => sourceStandard == 'kasparocket-kcc20'
+      ? KaspaRocketService(client: _client, mainnet: true).signingBatch(
+          address,
+          covenantId,
+          amount,
+          isCancelled: isCancelled,
+          onProgress: onProgress,
+          fullPlan: fullPlan,
+        )
+      : standardKcc20.forPayment.signingBatch(
+          address,
+          covenantId,
+          amount,
+          isCancelled: isCancelled,
+          onProgress: onProgress,
+          kassealOwnerOnly: sourceStandard == 'kasseal-kcc20',
+          fullPlan: fullPlan,
+        );
   Future<void> waitForStandardKcc20Cell(
-          String address, String covenantId, String transactionId,
-          {bool Function()? isCancelled,
-          void Function(String)? onProgress,
-          String? sourceStandard}) =>
-      sourceStandard == 'kasparocket-kcc20'
-          ? KaspaRocketService(client: _client, mainnet: true).waitForCell(
-              address, covenantId, transactionId,
-              isCancelled: isCancelled, onProgress: onProgress)
-          : standardKcc20.forPayment.waitForCell(
-              address, covenantId, transactionId,
-              isCancelled: isCancelled, onProgress: onProgress);
+    String address,
+    String covenantId,
+    String transactionId, {
+    bool Function()? isCancelled,
+    void Function(String)? onProgress,
+    String? sourceStandard,
+  }) => sourceStandard == 'kasparocket-kcc20'
+      ? KaspaRocketService(client: _client, mainnet: true).waitForCell(
+          address,
+          covenantId,
+          transactionId,
+          isCancelled: isCancelled,
+          onProgress: onProgress,
+        )
+      : standardKcc20.forPayment.waitForCell(
+          address,
+          covenantId,
+          transactionId,
+          isCancelled: isCancelled,
+          onProgress: onProgress,
+        );
   final String toccataBroadcastUrl;
   Future<Map<String, double>>? _floorPrices;
 
@@ -167,30 +207,36 @@ class KaspaApi {
         // The final snapshot reports integrity errors. Never block another
         // protocol's already validated history on a malformed token response.
       }
-      onProgress(WalletSnapshot(
-        balanceSompi: 0,
-        kasUsd: null,
-        fiatCode: AppSettings.fiatCurrency.value.code,
-        fiatSymbol: AppSettings.fiatCurrency.value.symbol,
-        usdToFiat: double.nan,
-        transactions: mergeWalletActivity(
-            tokenHistory, progressiveCovenants?.transactions ?? const []),
-        krc20Tokens: parsed.krc20.toList()
-          ..sort((a, b) => a.symbol.compareTo(b.symbol)),
-        krc721Collections: parsed.krc721,
-        knsDomains: parsed.domains,
-        dotkNames: progressiveDotk,
-        kcc20Tokens:
-            _alphabeticalAssets(progressiveCovenants?.assets ?? const []),
-        assetWarning: [
-          ...parsed.warnings,
-          if (progressiveCovenants?.warning.isNotEmpty == true)
-            progressiveCovenants!.warning,
-        ].where((warning) => warning.isNotEmpty).join(' '),
-        assetDiscoveryComplete: progressiveCovenants?.coverageComplete ?? false,
-        utxoCount: progressiveUtxos,
-        loadedAssetCategories: loadedCategories(progressiveTokens),
-      ));
+      onProgress(
+        WalletSnapshot(
+          balanceSompi: 0,
+          kasUsd: null,
+          fiatCode: AppSettings.fiatCurrency.value.code,
+          fiatSymbol: AppSettings.fiatCurrency.value.symbol,
+          usdToFiat: double.nan,
+          transactions: mergeWalletActivity(
+            tokenHistory,
+            progressiveCovenants?.transactions ?? const [],
+          ),
+          krc20Tokens: parsed.krc20.toList()
+            ..sort((a, b) => a.symbol.compareTo(b.symbol)),
+          krc721Collections: parsed.krc721,
+          knsDomains: parsed.domains,
+          dotkNames: progressiveDotk,
+          kcc20Tokens: _alphabeticalAssets(
+            progressiveCovenants?.assets ?? const [],
+          ),
+          assetWarning: [
+            ...parsed.warnings,
+            if (progressiveCovenants?.warning.isNotEmpty == true)
+              progressiveCovenants!.warning,
+          ].where((warning) => warning.isNotEmpty).join(' '),
+          assetDiscoveryComplete:
+              progressiveCovenants?.coverageComplete ?? false,
+          utxoCount: progressiveUtxos,
+          loadedAssetCategories: loadedCategories(progressiveTokens),
+        ),
+      );
     }
 
     final results = await Future.wait([
@@ -207,50 +253,60 @@ class KaspaApi {
           : Future<Object?>.value(const <Object?>[]),
       testnet
           ? Future<Object?>.value(null)
-          : _loadTokenWallet(address, includeHistory: includeAssetHistory,
+          : _loadTokenWallet(
+              address,
+              includeHistory: includeAssetHistory,
               onProgress: (value) {
-              progressiveTokens = value;
-              publish();
-            }).catchError((_) => null),
+                progressiveTokens = value;
+                publish();
+              },
+            ).catchError((_) => null),
       testnet
-          ? _loadTestnetDexWallet(address, onProgress: (value) {
-              progressiveCovenants = value;
-              publish();
-            }).then<Object?>((value) => value)
-          : _loadMainnetKcc20Wallet(address,
+          ? _loadTestnetDexWallet(
+              address,
+              onProgress: (value) {
+                progressiveCovenants = value;
+                publish();
+              },
+            ).then<Object?>((value) => value)
+          : _loadMainnetKcc20Wallet(
+              address,
               historyLimit: includeAssetHistory ? transactionLimit : 0,
               onProgress: (value) {
-              progressiveCovenants = value;
-              publish();
-            }).then<Object?>((value) => value).catchError((_) => null),
+                progressiveCovenants = value;
+                publish();
+              },
+            ).then<Object?>((value) => value).catchError((_) => null),
       testnet || !includeAssetHistory
           ? Future<Object?>.value(const <WalletTransaction>[])
           : loadKronTransactions(address, limit: transactionLimit)
-              .timeout(const Duration(seconds: 20))
-              .catchError((_) => const <WalletTransaction>[]),
-      loadUtxos(address).then((value) {
-        progressiveUtxos = (jsonDecode(value) as List).length;
-        publish();
-        return value;
-      }).catchError((_) => '[]'),
+                .timeout(const Duration(seconds: 20))
+                .catchError((_) => const <WalletTransaction>[]),
+      loadUtxos(address)
+          .then((value) {
+            progressiveUtxos = (jsonDecode(value) as List).length;
+            publish();
+            return value;
+          })
+          .catchError((_) => '[]'),
       (includeMarketData
               ? _loadUsdExchangeRate(AppSettings.fiatCurrency.value)
               : Future<double>.value(double.nan))
-          .catchError(
-        (_) => double.nan,
-      ),
+          .catchError((_) => double.nan),
       testnet
           ? Future<Object?>.value(null)
-          : dotk.namesOf(address).then<Object?>((names) {
-              dotkLoaded = true;
-              progressiveDotk = names;
-              publish();
-              return names;
-            }).catchError((_) {
-              dotkWarning =
-                  'dot.k names are temporarily unavailable. Pull to refresh to retry.';
-              return null;
-            }),
+          : dotk
+                .namesOf(address)
+                .then<Object?>((names) {
+                  dotkLoaded = true;
+                  progressiveDotk = names;
+                  publish();
+                  return names;
+                })
+                .catchError((_) {
+                  dotkWarning = 'dot.k names are temporarily unavailable. Pull to refresh to retry.';
+                  return null;
+                }),
     ]);
     final balanceJson = results[0];
     final priceJson = results[1];
@@ -299,7 +355,8 @@ class KaspaApi {
     }
     final krc20 = includeMarketData
         ? await Future.wait(
-            assets.krc20.map((asset) => _withTokenMarket(asset, kasUsd)))
+            assets.krc20.map((asset) => _withTokenMarket(asset, kasUsd)),
+          )
         : assets.krc20.toList();
     krc20.sort((a, b) => a.symbol.compareTo(b.symbol));
     final assetWarnings = <String>[
@@ -331,29 +388,41 @@ class KaspaApi {
       dotkNames: progressiveDotk,
       assetWarning: assetWarnings.isEmpty ? null : assetWarnings.join(' '),
       assetDiscoveryComplete: kcc20Wallet?.coverageComplete ?? false,
-      hasMoreTransactions: includeNativeTransactions &&
+      hasMoreTransactions:
+          includeNativeTransactions &&
           nativeTransactions.length >= transactionLimit,
       utxoCount: utxoCount,
       loadedAssetCategories: loadedCategories(tokenWallet),
     );
   }
 
-  Future<_Kcc20Wallet> _loadTestnetDexWallet(String walletAddress,
-      {required void Function(_Kcc20Wallet) onProgress}) async {
+  Future<_Kcc20Wallet> _loadTestnetDexWallet(
+    String walletAddress, {
+    required void Function(_Kcc20Wallet) onProgress,
+  }) async {
     final address = NetworkSettings.addressForNetwork(walletAddress);
     final groups = <String, List<WalletAsset>>{};
     final warnings = <String, String>{};
     _Kcc20Wallet snapshot() => _Kcc20Wallet(
-          assets: groups.values.expand((rows) => rows).toList(),
-          transactions: const [],
-          warning: [
-            ...warnings.values,
-            if (groups.values
-                .expand((rows) => rows)
-                .any((a) => !a.discoveryComplete))
-              'TN10 DEX balances are indexer-reported. Generic transfers require independently verified signing cells.',
-          ].join(' '),
-        );
+      assets: {
+        for (final entry in groups.entries.where((e) => e.key != 'DagDex'))
+          for (final asset in entry.value)
+            asset.covenantId ?? asset.id ?? asset.symbol: asset,
+        for (final asset in groups['DagDex'] ?? const <WalletAsset>[])
+          asset.covenantId!: asset,
+      }.values.toList(),
+      transactions: const [],
+      coverageComplete:
+          warnings.isEmpty &&
+          (!dagDexTn10Enabled || groups.containsKey('DagDex')),
+      warning: [
+        ...warnings.values,
+        if (groups.values
+            .expand((rows) => rows)
+            .any((a) => !a.discoveryComplete))
+          'TN10 DEX balances are indexer-reported. Generic transfers require independently verified signing cells.',
+      ].join(' '),
+    );
     Future<void> load(String source, Future<List<WalletAsset>> task) async {
       try {
         groups[source] = await task;
@@ -366,22 +435,38 @@ class KaspaApi {
 
     await Future.wait([
       load('Kasseal', KassealService(client: _client).walletAssets(address)),
-      load('KaspaRocket',
-          KaspaRocketService(client: _client).walletAssets(address)),
+      load(
+        'KaspaRocket',
+        KaspaRocketService(client: _client).walletAssets(address),
+      ),
+      if (dagDexTn10Enabled && kaspaOwnerIdForDagDex(address))
+        load(
+          'DagDex',
+          DagDexTn10(
+            address,
+            () async => NetworkSettings.isTestnet,
+          ).walletAssets(onWarning: (warning) => warnings['DagDex'] = warning),
+        ),
       if (KasForgeService.enabled)
         load(
-            'KasForge', KasForgeService(client: _client).walletAssets(address)),
+          'KasForge',
+          KasForgeService(client: _client).walletAssets(address),
+        ),
       if (KForgeService.enabled)
         load(
-            'KForge',
-            KForgeService(client: _client).walletAssets(address,
-                onProgress: (assets) {
+          'KForge',
+          KForgeService(client: _client).walletAssets(
+            address,
+            onProgress: (assets) {
               groups['KForge'] = assets;
               onProgress(snapshot());
-            }, onWarning: (warning) {
+            },
+            onWarning: (warning) {
               warnings['KForge metadata'] = warning;
               onProgress(snapshot());
-            })),
+            },
+          ),
+        ),
     ]);
     return snapshot();
   }
@@ -398,9 +483,8 @@ class KaspaApi {
       testnet
           ? Future<Object?>.value(null)
           : _getReadOnlyWithFallback('/info/price'),
-      _loadUsdExchangeRate(AppSettings.fiatCurrency.value).catchError(
-        (_) => double.nan,
-      ),
+      _loadUsdExchangeRate(AppSettings.fiatCurrency.value)
+          .catchError((_) => double.nan),
     ]);
     final loadedBalanceSompi = results[0] as int;
     final kasUsd = _asDouble(_map(results[1])['price']);
@@ -440,9 +524,7 @@ class KaspaApi {
     return balance;
   }
 
-  Future<int> loadBalanceSompiForAddresses(
-    Iterable<String> addresses,
-  ) async {
+  Future<int> loadBalanceSompiForAddresses(Iterable<String> addresses) async {
     final unique = addresses.map((item) => item.toLowerCase()).toSet();
     final balances = await Future.wait(unique.map(loadBalanceSompi));
     var total = 0;
@@ -479,10 +561,11 @@ class KaspaApi {
     final unique = addresses.map((item) => item.toLowerCase()).toSet();
     final merged = <String, Map<String, Object?>>{};
     final failed = <String>{};
-    List<WalletTransaction> result() => (parseTransactionsForAddresses(
-          merged.values.toList(),
-          unique,
-        )..sort((left, right) => right.timestamp.compareTo(left.timestamp)))
+    List<WalletTransaction> result() =>
+        (parseTransactionsForAddresses(
+              merged.values.toList(),
+              unique,
+            )..sort((left, right) => right.timestamp.compareTo(left.timestamp)))
             .take(limit)
             .toList();
     // Bound address fan-out; do not discard a healthy address because a
@@ -497,13 +580,15 @@ class KaspaApi {
             final response = await _getReadOnlyWithFallback(
               "/addresses/${Uri.encodeComponent(address)}/full-transactions?limit=$size&offset=$offset&resolve_previous_outpoints=light",
               validate: (raw) => parseTransactionsForAddresses(
-                  _nativeHistoryRows(raw), unique),
+                _nativeHistoryRows(raw),
+                unique,
+              ),
             );
             final rows = _nativeHistoryRows(response);
             for (final raw in rows.cast<Map>()) {
               final item = raw.cast<String, Object?>();
-              final id =
-                  (item['transaction_id'] ?? item['id'] ?? '').toString();
+              final id = (item['transaction_id'] ?? item['id'] ?? '')
+                  .toString();
               if (id.isNotEmpty) merged[id] = item;
             }
             onProgress?.call(result());
@@ -517,7 +602,8 @@ class KaspaApi {
     }
 
     await Future.wait(
-        List.generate(unique.length.clamp(0, 4), (_) => worker()));
+      List.generate(unique.length.clamp(0, 4), (_) => worker()),
+    );
     if (failed.isNotEmpty) {
       final message = failed.length == unique.length
           ? 'KAS history is temporarily unavailable. Please retry.'
@@ -577,7 +663,8 @@ class KaspaApi {
     if (normalized.endsWith('.k')) {
       if (NetworkSettings.isEvm) {
         throw KaspaApiException(
-            'dot.k payments are available on Kaspa Layer 1 only.');
+          'dot.k payments are available on Kaspa Layer 1 only.',
+        );
       }
       final network = NetworkSettings.network.value;
       final resolved = await dotk.resolve(normalized);
@@ -607,10 +694,11 @@ class KaspaApi {
     // compatibility source for metadata and activity that an upstream does
     // not expose, but wallet discovery no longer depends on that aggregator.
     final results = await Future.wait<Object?>([
-      _loadTokenWalletFromUpstreams(addressOrDomain,
-              includeHistory: includeHistory, onProgress: onProgress)
-          .then<Object?>((value) => value)
-          .catchError((_) => null),
+      _loadTokenWalletFromUpstreams(
+        addressOrDomain,
+        includeHistory: includeHistory,
+        onProgress: onProgress,
+      ).then<Object?>((value) => value).catchError((_) => null),
       // The aggregator supplies optional history/metadata. A holdings-only
       // send form does not need to wait for that extra request.
       (includeHistory
@@ -632,9 +720,7 @@ class KaspaApi {
     return merged;
   }
 
-  Future<Object?> _loadTokenWalletFromKaspaToken(
-    String addressOrDomain,
-  ) async {
+  Future<Object?> _loadTokenWalletFromKaspaToken(String addressOrDomain) async {
     final response = await _client
         .get(
           Uri.parse(
@@ -655,23 +741,27 @@ class KaspaApi {
   }) async {
     var address = addressOrDomain.trim().toLowerCase();
     if (_isKnsName(address)) {
-      final result = _map(await _externalGet(
-        knsIndexerBaseUrl,
-        '/api/v1/assets',
-        query: {
-          'asset': address,
-          'page': '1',
-          'pageSize': '10',
-          'type': 'domain',
-        },
-      ));
+      final result = _map(
+        await _externalGet(
+          knsIndexerBaseUrl,
+          '/api/v1/assets',
+          query: {
+            'asset': address,
+            'page': '1',
+            'pageSize': '10',
+            'type': 'domain',
+          },
+        ),
+      );
       final data = _map(result['data']);
       final exact = (data['assets'] as List? ?? const [])
           .whereType<Map>()
           .map((item) => item.cast<String, Object?>())
-          .where((item) =>
-              (item['asset'] ?? item['name'])?.toString().toLowerCase() ==
-              address)
+          .where(
+            (item) =>
+                (item['asset'] ?? item['name'])?.toString().toLowerCase() ==
+                address,
+          )
           .firstOrNull;
       final owner = exact?['owner']?.toString().toLowerCase();
       if (owner == null ||
@@ -688,11 +778,13 @@ class KaspaApi {
     final warnings = <String>[];
     var knsComplete = true;
     void emit() => onProgress?.call({
-          'data': Map<String, Object?>.of(progress),
-          'warnings': List<String>.of(warnings),
-        });
+      'data': Map<String, Object?>.of(progress),
+      'warnings': List<String>.of(warnings),
+    });
     Future<List<Map<String, Object?>>> track(
-        String key, Future<List<Map<String, Object?>>> future) async {
+      String key,
+      Future<List<Map<String, Object?>>> future,
+    ) async {
       final rows = await future;
       progress[key] = rows;
       emit();
@@ -706,43 +798,56 @@ class KaspaApi {
     final transactionList = !includeHistory
         ? Future<List<Map<String, Object?>>>.value([])
         : _loadKrc20WalletTransactions(kasplexBaseUrl, address)
-            .timeout(const Duration(seconds: 8))
-            .catchError(
-              (_) => _loadKrc20WalletTransactions(kccKrc20BaseUrl, address)
-                  .timeout(const Duration(seconds: 8)),
-            );
+              .timeout(const Duration(seconds: 8))
+              .catchError(
+                (_) => _loadKrc20WalletTransactions(
+                  kccKrc20BaseUrl,
+                  address,
+                ).timeout(const Duration(seconds: 8)),
+              );
     final results = await Future.wait<List<Map<String, Object?>>>([
       track(
-          'tokens',
-          tokenList.then((rows) {
-            progress['krc20_read_succeeded'] = true;
-            return rows;
-          }).catchError((_) {
-            warnings.add(
-                'KRC20 balances are temporarily unavailable. Previously loaded balances are retained.');
-            return <Map<String, Object?>>[];
-          })),
+        'tokens',
+        tokenList
+            .then((rows) {
+              progress['krc20_read_succeeded'] = true;
+              return rows;
+            })
+            .catchError((_) {
+              warnings.add(
+                'KRC20 balances are temporarily unavailable. Previously loaded balances are retained.',
+              );
+              return <Map<String, Object?>>[];
+            }),
+      ),
       track(
-          'domains',
-          _loadKnsWalletDomains(address, onProgress: (rows) {
+        'domains',
+        _loadKnsWalletDomains(
+          address,
+          onProgress: (rows) {
             progress['domains'] = rows;
             emit();
-          }, onWarning: (warning) {
+          },
+          onWarning: (warning) {
             knsComplete = false;
             warnings.add(warning);
             emit();
-          }).then((rows) {
-            progress['kns_read_succeeded'] = knsComplete;
-            return rows;
-          })),
+          },
+        ).then((rows) {
+          progress['kns_read_succeeded'] = knsComplete;
+          return rows;
+        }),
+      ),
       track(
-          'krc721_tokens',
-          _loadKrc721WalletHoldings(address)
-              .timeout(const Duration(seconds: 12))
-              .then((rows) {
-            progress['krc721_read_succeeded'] = true;
-            return rows;
-          }).catchError((_) => <Map<String, Object?>>[])),
+        'krc721_tokens',
+        _loadKrc721WalletHoldings(address)
+            .timeout(const Duration(seconds: 12))
+            .then((rows) {
+              progress['krc721_read_succeeded'] = true;
+              return rows;
+            })
+            .catchError((_) => <Map<String, Object?>>[]),
+      ),
       transactionList.catchError((_) => <Map<String, Object?>>[]),
     ]);
     return {
@@ -771,10 +876,7 @@ class KaspaApi {
     final directData = _map(directEnvelope['data']);
     final explorerData = _map(explorerEnvelope['data']);
 
-    List<Map<String, Object?>> rows(
-      Map<String, Object?> data,
-      String key,
-    ) =>
+    List<Map<String, Object?>> rows(Map<String, Object?> data, String key) =>
         (data[key] as List? ?? const [])
             .whereType<Map>()
             .map((item) => item.cast<String, Object?>())
@@ -802,13 +904,10 @@ class KaspaApi {
           .toString()
           .toLowerCase(),
     );
-    final transactions = _mergeRows(
-      [
-        rows(explorerData, 'transactions'),
-        rows(directData, 'transactions'),
-      ],
-      (item) => item['id']?.toString() ?? '',
-    );
+    final transactions = _mergeRows([
+      rows(explorerData, 'transactions'),
+      rows(directData, 'transactions'),
+    ], (item) => item['id']?.toString() ?? '');
     final resolvedAddress =
         (directData['address'] ?? explorerData['address'] ?? requestedAddress)
             .toString()
@@ -852,30 +951,38 @@ class KaspaApi {
     address = _holdingsAddress(address);
     final rows = await _loadKrc20HoldingsRows(address);
     return _parseAssets({
-      'data': {'tokens': rows}
+      'data': {'tokens': rows},
     }).krc20;
   }
 
   Future<List<Map<String, Object?>>> _loadKrc20HoldingsRows(String address) =>
       _loadKrc20WalletTokens(kasplexBaseUrl, address)
           .timeout(const Duration(seconds: 8))
-          .catchError((_) => _loadKrc20WalletTokens(kccKrc20BaseUrl, address)
-              .timeout(const Duration(seconds: 8)));
+          .catchError(
+            (_) => _loadKrc20WalletTokens(
+              kccKrc20BaseUrl,
+              address,
+            ).timeout(const Duration(seconds: 8)),
+          );
 
-  Future<List<KnsDomain>> loadKnsHoldings(String address,
-      {void Function(List<KnsDomain>)? onProgress,
-      void Function(String)? onWarning}) async {
+  Future<List<KnsDomain>> loadKnsHoldings(
+    String address, {
+    void Function(List<KnsDomain>)? onProgress,
+    void Function(String)? onWarning,
+  }) async {
     address = _holdingsAddress(address);
     List<KnsDomain> parse(List<Map<String, Object?>> rows) => _parseAssets({
-          'data': {'domains': rows}
-        }).domains;
+      'data': {'domains': rows},
+    }).domains;
     String? warning;
-    final rows = await _loadKnsWalletDomains(address,
-        onProgress: (rows) => onProgress?.call(parse(rows)),
-        onWarning: (value) {
-          warning = value;
-          onWarning?.call(value);
-        });
+    final rows = await _loadKnsWalletDomains(
+      address,
+      onProgress: (rows) => onProgress?.call(parse(rows)),
+      onWarning: (value) {
+        warning = value;
+        onWarning?.call(value);
+      },
+    );
     // A failed first page is not evidence of an empty wallet.
     if (rows.isEmpty && warning != null) throw KaspaApiException(warning!);
     return parse(rows);
@@ -896,13 +1003,15 @@ class KaspaApi {
     final tokens = <String, Map<String, Object?>>{};
     String? cursor;
     for (var page = 0; page < 20; page++) {
-      final raw = _map(await _externalGet(
-        sourceBaseUrl,
-        sourceBaseUrl == kasplexBaseUrl
-            ? '/krc20/address/${Uri.encodeComponent(address)}/tokenlist'
-            : '/address/${Uri.encodeComponent(address)}/tokenlist',
-        query: {if (cursor != null) 'next': cursor},
-      ));
+      final raw = _map(
+        await _externalGet(
+          sourceBaseUrl,
+          sourceBaseUrl == kasplexBaseUrl
+              ? '/krc20/address/${Uri.encodeComponent(address)}/tokenlist'
+              : '/address/${Uri.encodeComponent(address)}/tokenlist',
+          query: {if (cursor != null) 'next': cursor},
+        ),
+      );
       if (raw['result'] is! List && raw['data'] is! List) {
         throw KaspaApiException('Invalid KRC20 token-list response.');
       }
@@ -915,7 +1024,8 @@ class KaspaApi {
         final rawBalance = (item['balance'] ?? item['amount'])?.toString();
         final integer = BigInt.tryParse(rawBalance ?? '');
         final reportedLocked = item['locked']?.toString();
-        final rawLocked = reportedLocked != null &&
+        final rawLocked =
+            reportedLocked != null &&
                 RegExp(r'^[0-9]{1,128}$').hasMatch(reportedLocked)
             ? reportedLocked
             : null;
@@ -940,9 +1050,10 @@ class KaspaApi {
       cursor = _externalCursor(raw);
       if (cursor == null || items.isEmpty) break;
     }
-    return tokens.values.toList()
-      ..sort((left, right) =>
-          left['symbol'].toString().compareTo(right['symbol'].toString()));
+    return tokens.values.toList()..sort(
+      (left, right) =>
+          left['symbol'].toString().compareTo(right['symbol'].toString()),
+    );
   }
 
   Future<List<Map<String, Object?>>> _loadKnsWalletDomains(
@@ -973,16 +1084,18 @@ class KaspaApi {
     }
 
     final result = await loadKnsHoldingsPages(
-      fetchPage: (page) async => _map(await _externalGet(
-        knsIndexerBaseUrl,
-        '/api/v1/assets',
-        query: {
-          'owner': address,
-          'page': '$page',
-          'pageSize': '100',
-          'type': 'domain',
-        },
-      )),
+      fetchPage: (page) async => _map(
+        await _externalGet(
+          knsIndexerBaseUrl,
+          '/api/v1/assets',
+          query: {
+            'owner': address,
+            'page': '$page',
+            'pageSize': '100',
+            'type': 'domain',
+          },
+        ),
+      ),
       onProgress: (rows) => onProgress?.call(normalize(rows)),
     );
     if (result.warning != null) onWarning?.call(result.warning!);
@@ -995,15 +1108,18 @@ class KaspaApi {
     final grouped = <String, List<String>>{};
     String? cursor;
     for (var page = 0; page < 100; page++) {
-      final raw =
-          await nftReads.walletPage(address, cursor: cursor, limit: 500);
+      final raw = await nftReads.walletPage(
+        address,
+        cursor: cursor,
+        limit: 500,
+      );
       final items = _externalItems(raw);
       for (final item in items) {
         final symbol = (item['tick'] ?? item['ticker'] ?? item['symbol'] ?? '')
             .toString()
             .toUpperCase();
-        final tokenId =
-            (item['tokenId'] ?? item['id'] ?? item['nftId'])?.toString();
+        final tokenId = (item['tokenId'] ?? item['id'] ?? item['nftId'])
+            ?.toString();
         if (symbol.isNotEmpty && tokenId != null && tokenId.isNotEmpty) {
           grouped.putIfAbsent(symbol, () => []).add(tokenId);
         }
@@ -1012,77 +1128,90 @@ class KaspaApi {
       if (cursor == null || items.isEmpty) break;
     }
     return grouped.entries
-        .map((entry) => <String, Object?>{
-              'token_id': 'krc721-${entry.key.toLowerCase()}',
-              'symbol': entry.key,
-              'balance': entry.value.length,
-              'decimals': 0,
-              'image_url': entry.value.isEmpty
-                  ? null
-                  : Krc721Reads.image(entry.key, entry.value.first),
-            })
+        .map(
+          (entry) => <String, Object?>{
+            'token_id': 'krc721-${entry.key.toLowerCase()}',
+            'symbol': entry.key,
+            'balance': entry.value.length,
+            'decimals': 0,
+            'image_url': entry.value.isEmpty
+                ? null
+                : Krc721Reads.image(entry.key, entry.value.first),
+          },
+        )
         .toList();
   }
 
   /// Fresh activity, independent of the cached asset/balance snapshot.
   Future<List<WalletTransaction>> loadSupplementalAssetTransactions(
-      String address,
-      {int limit = 51}) async {
+    String address, {
+    int limit = 51,
+  }) async {
     if (NetworkSettings.isTestnet || NetworkSettings.isEvm) return [];
     final raw = await _loadTokenWalletFromKaspaToken(address)
         .timeout(const Duration(seconds: 8));
     final data = _map(_map(raw)['data']);
-    final rows =
-        (data['transactions'] as List? ?? []).whereType<Map>().where((row) {
+    final rows = (data['transactions'] as List? ?? []).whereType<Map>().where((
+      row,
+    ) {
       final kind = (row['asset_kind'] ?? row['kind'] ?? row['type'] ?? '')
           .toString()
           .toLowerCase();
       return kind.contains('721') || kind.contains('kns');
     }).toList();
     return _parseTokenTransactions({
-      'data': {'transactions': rows}
-    }, address)
-        .take(limit)
-        .toList();
+      'data': {'transactions': rows},
+    }, address).take(limit).toList();
   }
 
-  Future<List<WalletTransaction>> loadKrc20Transactions(String address,
-      {int limit = 50}) async {
+  Future<List<WalletTransaction>> loadKrc20Transactions(
+    String address, {
+    int limit = 50,
+  }) async {
     if (NetworkSettings.isTestnet || NetworkSettings.isEvm) return [];
-    final rows = await _loadKrc20WalletTransactions(kasplexBaseUrl, address,
-            limit: limit)
-        .timeout(const Duration(seconds: 8))
-        .catchError((_) =>
-            _loadKrc20WalletTransactions(kccKrc20BaseUrl, address, limit: limit)
-                .timeout(const Duration(seconds: 8)));
+    final rows =
+        await _loadKrc20WalletTransactions(
+              kasplexBaseUrl,
+              address,
+              limit: limit,
+            )
+            .timeout(const Duration(seconds: 8))
+            .catchError(
+              (_) => _loadKrc20WalletTransactions(
+                kccKrc20BaseUrl,
+                address,
+                limit: limit,
+              ).timeout(const Duration(seconds: 8)),
+            );
     return _parseTokenTransactions({
-      'data': {'transactions': rows}
+      'data': {'transactions': rows},
     }, address);
   }
 
   Future<List<Map<String, Object?>>> _loadKrc20WalletTransactions(
-      String sourceBaseUrl, String address,
-      {int limit = 50}) async {
+    String sourceBaseUrl,
+    String address, {
+    int limit = 50,
+  }) async {
     final transactions = <Map<String, Object?>>[];
     String? cursor;
     for (var page = 0; page < 100 && transactions.length < limit; page++) {
-      final raw = _map(await _externalGet(
-        sourceBaseUrl,
-        sourceBaseUrl == kasplexBaseUrl ? '/krc20/oplist' : '/oplist',
-        query: {
-          'address': address,
-          if (cursor != null) 'next': cursor,
-        },
-      ));
+      final raw = _map(
+        await _externalGet(
+          sourceBaseUrl,
+          sourceBaseUrl == kasplexBaseUrl ? '/krc20/oplist' : '/oplist',
+          query: {'address': address, if (cursor != null) 'next': cursor},
+        ),
+      );
       final items = _externalItems(raw);
       for (final item in items) {
-        final from =
-            (item['from'] ?? item['fromAddress'] ?? item['sender'])?.toString();
-        final to =
-            (item['to'] ?? item['toAddress'] ?? item['receiver'])?.toString();
+        final from = (item['from'] ?? item['fromAddress'] ?? item['sender'])
+            ?.toString();
+        final to = (item['to'] ?? item['toAddress'] ?? item['receiver'])
+            ?.toString();
         final timestamp = _externalTimestamp(item);
-        final rawAmount =
-            (item['amt'] ?? item['amount'] ?? item['value'])?.toString();
+        final rawAmount = (item['amt'] ?? item['amount'] ?? item['value'])
+            ?.toString();
         final decimals = _asInt(item['dec'] ?? item['decimals'] ?? 8);
         final amountInteger = BigInt.tryParse(rawAmount ?? '');
         if (timestamp == null ||
@@ -1094,12 +1223,13 @@ class KaspaApi {
             .toString()
             .toUpperCase();
         transactions.add({
-          'id': (item['txid'] ??
-                  item['hashRev'] ??
-                  item['operationId'] ??
-                  item['opScore'] ??
-                  '${timestamp.microsecondsSinceEpoch}')
-              .toString(),
+          'id':
+              (item['txid'] ??
+                      item['hashRev'] ??
+                      item['operationId'] ??
+                      item['opScore'] ??
+                      '${timestamp.microsecondsSinceEpoch}')
+                  .toString(),
           'type': 'transfer',
           'token_id': 'krc20-${symbol.toLowerCase()}',
           'token_symbol': symbol,
@@ -1115,14 +1245,18 @@ class KaspaApi {
     return transactions.take(limit).toList();
   }
 
-  Future<List<WalletTransaction>> loadKronTransactions(String address,
-      {int limit = 200}) async {
+  Future<List<WalletTransaction>> loadKronTransactions(
+    String address, {
+    int limit = 200,
+  }) async {
     if (NetworkSettings.isTestnet) return [];
-    final raw = _map(await _externalGet(
-      kronIndexerBaseUrl,
-      '/address/${Uri.encodeComponent(address)}/trades',
-      query: {'offset': '0', 'limit': limit.toString()},
-    ));
+    final raw = _map(
+      await _externalGet(
+        kronIndexerBaseUrl,
+        '/address/${Uri.encodeComponent(address)}/trades',
+        query: {'offset': '0', 'limit': limit.toString()},
+      ),
+    );
     // KRON's address feed supplies KAS volume, NOT the number of tokens.
     // Join exact raw token quantities from Kasvio by covenant, txid and wallet.
     // Never divide KAS volume by a floating point spot price to invent units.
@@ -1131,46 +1265,58 @@ class KaspaApi {
         .map((e) => (e['tick'] ?? e['ticker'] ?? '').toString())
         .where((t) => RegExp(r'^[a-zA-Z0-9_-]{1,32}$').hasMatch(t))
         .toSet();
-    await Future.wait(tickers.map((ticker) async {
-      try {
-        final metadata = _externalItems(_map(await _externalGet(
-            kronIndexerBaseUrl, '/token/${Uri.encodeComponent(ticker)}')));
-        for (final token in metadata) {
-          final covenant = token['covenantId']?.toString() ?? '';
-          final decimals = int.tryParse(token['dec'].toString());
-          if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(covenant) ||
-              decimals == null ||
-              decimals < 0 ||
-              decimals > 18) {
-            continue;
-          }
-          String? cursor;
-          var read = 0;
-          for (var page = 0; page < 5 && read < limit; page++) {
-            final data = _map(await _externalGet(
-                kasvioBaseUrl, '/api/kron/v2/tokens/$covenant/trades',
-                query: {'limit': '100', if (cursor != null) 'cursor': cursor}));
-            final rows = _externalItems(data);
-            for (final row in rows) {
-              final wallets = row['wallet_addresses'];
-              final id = row['txid']?.toString() ?? '';
-              final amount =
-                  BigInt.tryParse(row['token_amount_raw'].toString());
-              final time = int.tryParse(row['time_ms'].toString());
-              final side = row['side'];
-              if (wallets is! List ||
-                  !wallets.contains(address) ||
-                  row['token_id'] != covenant ||
-                  !RegExp(r'^[0-9a-f]{64}$').hasMatch(id) ||
-                  amount == null ||
-                  amount <= BigInt.zero ||
-                  time == null ||
-                  time < 1577836800000 ||
-                  time > DateTime.now().millisecondsSinceEpoch + 300000 ||
-                  !const ['buy', 'sell'].contains(side)) {
-                continue;
-              }
-              final tx = WalletTransaction(
+    await Future.wait(
+      tickers.map((ticker) async {
+        try {
+          final metadata = _externalItems(
+            _map(
+              await _externalGet(
+                kronIndexerBaseUrl,
+                '/token/${Uri.encodeComponent(ticker)}',
+              ),
+            ),
+          );
+          for (final token in metadata) {
+            final covenant = token['covenantId']?.toString() ?? '';
+            final decimals = int.tryParse(token['dec'].toString());
+            if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(covenant) ||
+                decimals == null ||
+                decimals < 0 ||
+                decimals > 18) {
+              continue;
+            }
+            String? cursor;
+            var read = 0;
+            for (var page = 0; page < 5 && read < limit; page++) {
+              final data = _map(
+                await _externalGet(
+                  kasvioBaseUrl,
+                  '/api/kron/v2/tokens/$covenant/trades',
+                  query: {'limit': '100', if (cursor != null) 'cursor': cursor},
+                ),
+              );
+              final rows = _externalItems(data);
+              for (final row in rows) {
+                final wallets = row['wallet_addresses'];
+                final id = row['txid']?.toString() ?? '';
+                final amount = BigInt.tryParse(
+                  row['token_amount_raw'].toString(),
+                );
+                final time = int.tryParse(row['time_ms'].toString());
+                final side = row['side'];
+                if (wallets is! List ||
+                    !wallets.contains(address) ||
+                    row['token_id'] != covenant ||
+                    !RegExp(r'^[0-9a-f]{64}$').hasMatch(id) ||
+                    amount == null ||
+                    amount <= BigInt.zero ||
+                    time == null ||
+                    time < 1577836800000 ||
+                    time > DateTime.now().millisecondsSinceEpoch + 300000 ||
+                    !const ['buy', 'sell'].contains(side)) {
+                  continue;
+                }
+                final tx = WalletTransaction(
                   id: id,
                   timestamp: DateTime.fromMillisecondsSinceEpoch(time),
                   amountSompi: 0,
@@ -1180,32 +1326,37 @@ class KaspaApi {
                   tokenId: covenant,
                   displayAmount: formatRawTokenAmount(amount, decimals),
                   operationLabel: side == 'buy' ? 'KRON Buy' : 'KRON Sell',
-                  status: TransactionStatus.confirmed);
-              exact['$id|$covenant|$side'] = tx;
+                  status: TransactionStatus.confirmed,
+                );
+                exact['$id|$covenant|$side'] = tx;
+              }
+              read += rows.length;
+              final next = _map(data['pagination'])['next_cursor']?.toString();
+              if (next == null || next == cursor || rows.isEmpty) break;
+              cursor = next;
             }
-            read += rows.length;
-            final next = _map(data['pagination'])['next_cursor']?.toString();
-            if (next == null || next == cursor || rows.isEmpty) break;
-            cursor = next;
           }
+        } catch (_) {
+          /* One unavailable token source must not hide other activity. */
         }
-      } catch (_) {
-        /* One unavailable token source must not hide other activity. */
-      }
-    }));
+      }),
+    );
     final now = DateTime.now();
     final trades = <WalletTransaction>[...exact.values];
     for (final item in _externalItems(raw)) {
-      final ticker =
-          (item['tick'] ?? item['ticker'] ?? '').toString().toUpperCase();
+      final ticker = (item['tick'] ?? item['ticker'] ?? '')
+          .toString()
+          .toUpperCase();
       final txid = (item['txid'] ?? item['transactionId'] ?? '')
           .toString()
           .toLowerCase();
       final side = item['side']?.toString().toLowerCase();
-      if (exact.values.any((tx) =>
-          tx.id == txid &&
-          tx.assetSymbol == ticker &&
-          tx.incoming == (side == 'buy'))) {
+      if (exact.values.any(
+        (tx) =>
+            tx.id == txid &&
+            tx.assetSymbol == ticker &&
+            tx.incoming == (side == 'buy'),
+      )) {
         continue;
       }
       final market = item['kind']?.toString().toLowerCase();
@@ -1254,14 +1405,14 @@ class KaspaApi {
     Map<String, String>? query,
   }) async {
     final uri = Uri.parse('$base$path').replace(queryParameters: query);
-    final response = await _client.get(uri, headers: const {
-      'cache-control': 'no-cache',
-      'pragma': 'no-cache',
-    }).timeout(const Duration(seconds: 20));
+    final response = await _client
+        .get(
+          uri,
+          headers: const {'cache-control': 'no-cache', 'pragma': 'no-cache'},
+        )
+        .timeout(const Duration(seconds: 20));
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw KaspaApiException(
-        '${uri.host} returned ${response.statusCode}',
-      );
+      throw KaspaApiException('${uri.host} returned ${response.statusCode}');
     }
     return jsonDecode(response.body);
   }
@@ -1293,7 +1444,8 @@ class KaspaApi {
   }
 
   DateTime? _externalTimestamp(Map<String, Object?> item) {
-    final raw = item['timestamp'] ??
+    final raw =
+        item['timestamp'] ??
         item['blockTime'] ??
         item['mtsAdd'] ??
         item['opScore'];
@@ -1307,9 +1459,11 @@ class KaspaApi {
     return DateTime.tryParse(text);
   }
 
-  Future<_Kcc20Wallet> _loadMainnetKcc20Wallet(String address,
-      {required int historyLimit,
-      void Function(_Kcc20Wallet)? onProgress}) async {
+  Future<_Kcc20Wallet> _loadMainnetKcc20Wallet(
+    String address, {
+    required int historyLimit,
+    void Function(_Kcc20Wallet)? onProgress,
+  }) async {
     _Kcc20Wallet? ordinary;
     List<WalletAsset> rocket = const [],
         seal = const [],
@@ -1325,7 +1479,7 @@ class KaspaApi {
           (asset.covenantId ?? asset.id ?? asset.symbol).toLowerCase();
       final assets = {
         for (final asset in ordinary?.assets ?? <WalletAsset>[])
-          key(asset): asset
+          key(asset): asset,
       };
       for (final asset in [...rocket, ...seal, ...forge, ...kasforge]) {
         final current = assets[key(asset)];
@@ -1358,28 +1512,25 @@ class KaspaApi {
         }
       }
       return _Kcc20Wallet(
-          assets: _alphabeticalAssets(assets.values.toList()),
-          transactions: ordinary?.transactions ?? const [],
-          coverageComplete: ordinary?.coverageComplete == true &&
-              !rocketUnavailable &&
-              !sealUnavailable &&
-              !forgeUnavailable &&
-              !kasforgeUnavailable,
-          signingIssues: {
-            ...?ordinary?.signingIssues
-          }..removeAll([...rocket, ...seal, ...forge].map((a) => a.covenantId)),
-          warning: [
-            if (ordinary?.warning.isNotEmpty == true) ordinary!.warning,
-            if (rocketUnavailable)
-              'KaspaRocket token balances are temporarily unavailable. Pull to refresh.',
-            if (sealUnavailable)
-              'Kasseal token balances are temporarily unavailable. Pull to refresh.',
-            if (forgeUnavailable)
-              'KForge token balances are temporarily unavailable. Previously loaded balances are retained.',
-            if (kasforgeUnavailable)
-              'KasForge token balances are temporarily unavailable. Previously loaded balances are retained.',
-            if (forgeWarning.isNotEmpty) forgeWarning,
-          ].join(' '));
+        assets: _alphabeticalAssets(assets.values.toList()),
+        transactions: ordinary?.transactions ?? const [],
+        coverageComplete:
+            ordinary?.coverageComplete == true &&
+            !rocketUnavailable &&
+            !sealUnavailable &&
+            !forgeUnavailable &&
+            !kasforgeUnavailable,
+        signingIssues: {...?ordinary?.signingIssues}
+          ..removeAll([...rocket, ...seal, ...forge].map((a) => a.covenantId)),
+        warning: [
+          if (ordinary?.warning.isNotEmpty == true) ordinary!.warning,
+          if (rocketUnavailable) 'KaspaRocket token balances are temporarily unavailable. Pull to refresh.',
+          if (sealUnavailable) 'Kasseal token balances are temporarily unavailable. Pull to refresh.',
+          if (forgeUnavailable) 'KForge token balances are temporarily unavailable. Previously loaded balances are retained.',
+          if (kasforgeUnavailable) 'KasForge token balances are temporarily unavailable. Previously loaded balances are retained.',
+          if (forgeWarning.isNotEmpty) forgeWarning,
+        ].join(' '),
+      );
     }
 
     void publish() => onProgress?.call(merged());
@@ -1388,57 +1539,74 @@ class KaspaApi {
         KasForgeService(client: _client, mainnet: true)
             .walletAssets(address)
             .then((assets) {
-          kasforge = assets;
-          publish();
-        }).catchError((_) {
-          kasforgeUnavailable = true;
-          publish();
-        }),
+              kasforge = assets;
+              publish();
+            })
+            .catchError((_) {
+              kasforgeUnavailable = true;
+              publish();
+            }),
       if (KForgeService.enabled)
-        KForgeService(client: _client, mainnet: true).walletAssets(address,
-            onProgress: (assets) {
-          forge = assets;
-          publish();
-        }, onWarning: (warning) {
-          forgeWarning = warning;
-          publish();
-        }).then((assets) {
-          forge = assets;
-          publish();
-        }).catchError((_) {
-          forgeUnavailable = true;
-          publish();
-        }),
-      KassealService(client: _client).walletAssets(address).then((assets) {
-        seal = assets;
-        publish();
-      }).catchError((_) {
-        sealUnavailable = true;
-        publish();
-      }),
+        KForgeService(client: _client, mainnet: true)
+            .walletAssets(
+              address,
+              onProgress: (assets) {
+                forge = assets;
+                publish();
+              },
+              onWarning: (warning) {
+                forgeWarning = warning;
+                publish();
+              },
+            )
+            .then((assets) {
+              forge = assets;
+              publish();
+            })
+            .catchError((_) {
+              forgeUnavailable = true;
+              publish();
+            }),
+      KassealService(client: _client)
+          .walletAssets(address)
+          .then((assets) {
+            seal = assets;
+            publish();
+          })
+          .catchError((_) {
+            sealUnavailable = true;
+            publish();
+          }),
       KaspaRocketService(client: _client, mainnet: true)
           .walletAssets(address)
           .then((assets) {
-        rocket = assets;
-        publish();
-      }).catchError((_) {
-        rocketUnavailable = true;
-        publish();
-      }),
-      _loadKcc20Wallet(address, historyLimit: historyLimit,
-          onProgress: (value) {
-        ordinary = value;
-        publish();
-      }).then((value) {
-        ordinary = value;
-        publish();
-      }).catchError((_) {
-        ordinary = const _Kcc20Wallet(
-            assets: [],
-            transactions: [],
-            warning: 'Other KCC20 balances are temporarily unavailable.');
-        publish();
-      }),
+            rocket = assets;
+            publish();
+          })
+          .catchError((_) {
+            rocketUnavailable = true;
+            publish();
+          }),
+      _loadKcc20Wallet(
+            address,
+            historyLimit: historyLimit,
+            onProgress: (value) {
+              ordinary = value;
+              publish();
+            },
+          )
+          .then((value) {
+            ordinary = value;
+            publish();
+          })
+          .catchError((_) {
+            ordinary = const _Kcc20Wallet(
+              assets: [],
+              transactions: [],
+              warning: 'Other KCC20 balances are temporarily unavailable.',
+            );
+            publish();
+          }),
     ]);
     return merged();
   }
@@ -1450,43 +1618,62 @@ class KaspaApi {
   }) async {
     _Kcc20Wallet? kron, standard;
     void publish() {
-      final value =
-          standard == null ? kron : _withStandardHoldings(kron, standard!);
+      final value = standard == null
+          ? kron
+          : _withStandardHoldings(kron, standard!);
       if (value != null) onProgress?.call(value);
     }
 
     await Future.wait<void>([
-      kronHoldings.load(address, onProgress: (assets) {
-        kron =
-            _Kcc20Wallet(assets: assets, transactions: const [], warning: '');
-        publish();
-      }).then<void>((assets) {
-        kron =
-            _Kcc20Wallet(assets: assets, transactions: const [], warning: '');
-        publish();
-      }).catchError((_) {}),
+      kronHoldings
+          .load(
+            address,
+            onProgress: (assets) {
+              kron = _Kcc20Wallet(
+                assets: assets,
+                transactions: const [],
+                warning: '',
+              );
+              publish();
+            },
+          )
+          .then<void>((assets) {
+            kron = _Kcc20Wallet(
+              assets: assets,
+              transactions: const [],
+              warning: '',
+            );
+            publish();
+          })
+          .catchError((_) {}),
       () async {
         void accept(StandardKcc20Wallet result) {
           standard = _Kcc20Wallet(
-              assets: result.assets,
-              transactions: result.transactions,
-              coverageComplete: result.coverageComplete,
-              warning: result.warning);
+            assets: result.assets,
+            transactions: result.transactions,
+            coverageComplete: result.coverageComplete,
+            warning: result.warning,
+          );
           publish();
         }
 
         try {
           // The same reader now falls back per read, including send-time cell
           // and policy proofs. No obsolete legacy decoder or API participates.
-          accept(await standardKcc20.load(address,
-              historyLimit: historyLimit, onProgress: accept));
+          accept(
+            await standardKcc20.load(
+              address,
+              historyLimit: historyLimit,
+              onProgress: accept,
+            ),
+          );
         } catch (_) {
           standard = _Kcc20Wallet(
-              assets: standard?.assets ?? const [],
-              transactions: standard?.transactions ?? const [],
-              coverageComplete: false,
-              warning:
-                  'KCC20 account data is temporarily unavailable from Kasvio and Kascov. Loaded balances are retained; refresh to retry.');
+            assets: standard?.assets ?? const [],
+            transactions: standard?.transactions ?? const [],
+            coverageComplete: false,
+            warning: 'KCC20 account data is temporarily unavailable from Kasvio and Kascov. Loaded balances are retained; refresh to retry.',
+          );
           publish();
         }
       }(),
@@ -1495,7 +1682,9 @@ class KaspaApi {
   }
 
   _Kcc20Wallet _withStandardHoldings(
-      _Kcc20Wallet? existing, _Kcc20Wallet standard) {
+    _Kcc20Wallet? existing,
+    _Kcc20Wallet standard,
+  ) {
     final ids = standard.assets.map((asset) => asset.covenantId).toSet();
     return _Kcc20Wallet(
       coverageComplete: standard.coverageComplete,
@@ -1505,17 +1694,22 @@ class KaspaApi {
         ...standard.assets,
       ]),
       transactions: mergeWalletActivity(
-          existing?.transactions ?? const [], standard.transactions),
+        existing?.transactions ?? const [],
+        standard.transactions,
+      ),
       warning: [
         if (existing?.warning.isNotEmpty == true) existing!.warning,
-        if (standard.warning.isNotEmpty) standard.warning
+        if (standard.warning.isNotEmpty) standard.warning,
       ].join(' '),
     );
   }
 
   /// Token quantities from KRON must not be confused with native UTXO value.
   Future<List<Kcc20CellRecord>> loadKronSigningCells(
-      String address, String covenantId, int amount) async {
+    String address,
+    String covenantId,
+    int amount,
+  ) async {
     final rows = await kronHoldings.transferRows(address, covenantId, amount);
     final cells = <Kcc20CellRecord>[];
     for (final row in rows) {
@@ -1524,36 +1718,44 @@ class KaspaApi {
       final transaction = _map(await _get('/local-node/transactions/$txid'));
       final outputs = transaction['outputs'] as List? ?? const [];
       final output = outputs.whereType<Map>().firstWhere(
-          (item) => _nullableInt(item['index']) == index,
-          orElse: () => throw KaspaApiException(
-              'The local node could not find this KRON output.'));
+        (item) => _nullableInt(item['index']) == index,
+        orElse: () => throw KaspaApiException(
+          'The local node could not find this KRON output.',
+        ),
+      );
       final outputAddress =
           (output['script_public_key_address'] ?? output['address'])
               ?.toString();
       if (outputAddress == null) {
         throw KaspaApiException(
-            'KRON output address is missing on the local node.');
+          'KRON output address is missing on the local node.',
+        );
       }
       final live = await _get(
-          '/local-node/addresses/${Uri.encodeComponent(outputAddress)}/utxos');
+        '/local-node/addresses/${Uri.encodeComponent(outputAddress)}/utxos',
+      );
       final entry =
           (live is List ? live : const []).whereType<Map>().firstWhere(
                 (item) =>
                     item['outpoint']?['transactionId'] == txid &&
                     item['outpoint']?['index'] == index,
                 orElse: () => throw KaspaApiException(
-                    'This KRON output is already spent or pending. Refresh and try again.'),
-              )['utxoEntry'] as Map;
-      cells.add(Kcc20CellRecord(
-        covenantId: covenantId,
-        transactionId: txid,
-        index: index,
-        valueSompi: _asInt(output['amount']),
-        blockDaaScore: _asInt(entry['blockDaaScore']),
-        scriptPublicKey: _normalizeScriptPublicKey(row['scriptPublicKey']),
-        tokenAmount: int.parse(row['amount'].toString()),
-        redeemScript: row['redeemScriptHex'].toString(),
-      ));
+                  'This KRON output is already spent or pending. Refresh and try again.',
+                ),
+              )['utxoEntry']
+              as Map;
+      cells.add(
+        Kcc20CellRecord(
+          covenantId: covenantId,
+          transactionId: txid,
+          index: index,
+          valueSompi: _asInt(output['amount']),
+          blockDaaScore: _asInt(entry['blockDaaScore']),
+          scriptPublicKey: _normalizeScriptPublicKey(row['scriptPublicKey']),
+          tokenAmount: int.parse(row['amount'].toString()),
+          redeemScript: row['redeemScriptHex'].toString(),
+        ),
+      );
     }
     await verifyKcc20CellsOnOwnNode(cells, covenantId);
     return cells;
@@ -1579,7 +1781,8 @@ class KaspaApi {
     double? price;
     try {
       price = _asDouble(
-          _map(await _getReadOnlyWithFallback('/info/price'))['price']);
+        _map(await _getReadOnlyWithFallback('/info/price'))['price'],
+      );
     } catch (_) {}
     if (asset.kind == 'KCC20') {
       var tokenPrice = asset.priceKas;
@@ -1597,25 +1800,26 @@ class KaspaApi {
         }
       }
       return WalletAsset(
-          symbol: asset.symbol,
-          balance: asset.balance,
-          kind: asset.kind,
-          imageUrl: asset.imageUrl,
-          id: asset.id,
-          decimals: asset.decimals,
-          rawBalance: asset.rawBalance,
-          rawLockedBalance: asset.rawLockedBalance,
-          priceKas: tokenPrice,
-          priceUsd: tokenPrice == null || price == null
-              ? asset.priceUsd
-              : tokenPrice * price,
-          covenantId: asset.covenantId,
-          templateHash: asset.templateHash,
-          validationStatus: asset.validationStatus,
-          kcc20Cells: asset.kcc20Cells,
-          activityOrigins: asset.activityOrigins,
-          discoveryComplete: asset.discoveryComplete,
-          standard: asset.standard);
+        symbol: asset.symbol,
+        balance: asset.balance,
+        kind: asset.kind,
+        imageUrl: asset.imageUrl,
+        id: asset.id,
+        decimals: asset.decimals,
+        rawBalance: asset.rawBalance,
+        rawLockedBalance: asset.rawLockedBalance,
+        priceKas: tokenPrice,
+        priceUsd: tokenPrice == null || price == null
+            ? asset.priceUsd
+            : tokenPrice * price,
+        covenantId: asset.covenantId,
+        templateHash: asset.templateHash,
+        validationStatus: asset.validationStatus,
+        kcc20Cells: asset.kcc20Cells,
+        activityOrigins: asset.activityOrigins,
+        discoveryComplete: asset.discoveryComplete,
+        standard: asset.standard,
+      );
     }
     return _withTokenMarket(asset, price);
   }
@@ -1668,21 +1872,20 @@ class KaspaApi {
     final items = raw is List
         ? raw.whereType<Map>()
         : (map['data'] as List? ??
-                map['items'] as List? ??
-                map['result'] as List? ??
-                const [])
-            .whereType<Map>();
+                  map['items'] as List? ??
+                  map['result'] as List? ??
+                  const [])
+              .whereType<Map>();
     return {
       for (final item in items)
         if ((item['ticker'] ?? item['tick'] ?? item['symbol'])
                 ?.toString()
                 .isNotEmpty ==
             true)
-          (item['ticker'] ?? item['tick'] ?? item['symbol']).toString().toUpperCase():
-              _validPrice(
-                    item['floor_price'] ?? item['price'],
-                  ) ??
-                  0,
+          (item['ticker'] ?? item['tick'] ?? item['symbol'])
+                  .toString()
+                  .toUpperCase():
+              _validPrice(item['floor_price'] ?? item['price']) ?? 0,
     }..removeWhere((_, value) => value <= 0);
   }
 
@@ -1709,16 +1912,19 @@ class KaspaApi {
     final listedTokenIds = <String>{};
     String? cursor;
     for (var page = 0; page < 100; page++) {
-      final raw =
-          await nftReads.walletPage(address, cursor: cursor, limit: 500);
+      final raw = await nftReads.walletPage(
+        address,
+        cursor: cursor,
+        limit: 500,
+      );
       final items = _externalItems(raw);
       for (final item in items) {
         final itemTicker =
             (item['tick'] ?? item['ticker'] ?? item['symbol'] ?? '')
                 .toString()
                 .toUpperCase();
-        final tokenId =
-            (item['tokenId'] ?? item['id'] ?? item['nftId'])?.toString();
+        final tokenId = (item['tokenId'] ?? item['id'] ?? item['nftId'])
+            ?.toString();
         if (itemTicker == normalizedTicker &&
             tokenId != null &&
             tokenId.isNotEmpty) {
@@ -1750,7 +1956,8 @@ class KaspaApi {
               isListed: listedTokenIds.contains(tokenId),
               imageUrl: Krc721Reads.image(normalizedTicker, tokenId),
               rarityRank: ranks[tokenId],
-              nexusUrl: 'https://kaspanftnexus.com/nft/'
+              nexusUrl:
+                  'https://kaspanftnexus.com/nft/'
                   '${normalizedTicker.toLowerCase()}/'
                   '${Uri.encodeComponent(tokenId)}',
             ),
@@ -1799,13 +2006,15 @@ class KaspaApi {
           continue;
         }
         final map = item.cast<String, Object?>();
-        final symbol =
-            (map['symbol'] ?? map['ticker'] ?? '').toString().toUpperCase();
+        final symbol = (map['symbol'] ?? map['ticker'] ?? '')
+            .toString()
+            .toUpperCase();
         final balance = _asDouble(map['balance']);
         final decimals = _asInt(map['decimals']);
         final rawBalance = map['raw_balance']?.toString();
         final reportedLocked = map['raw_locked_balance']?.toString();
-        final rawLocked = kind == 'KRC-20' &&
+        final rawLocked =
+            kind == 'KRC-20' &&
                 reportedLocked != null &&
                 RegExp(r'^[0-9]{1,128}$').hasMatch(reportedLocked)
             ? reportedLocked
@@ -1828,11 +2037,12 @@ class KaspaApi {
               symbol: symbol,
               balance: balance,
               kind: kind,
-              id: (map['token_id'] ??
-                      (kind == 'KRC-20'
-                          ? 'krc20-${(map['symbol'] ?? map['ticker'] ?? '').toString().toLowerCase()}'
-                          : null))
-                  ?.toString(),
+              id:
+                  (map['token_id'] ??
+                          (kind == 'KRC-20'
+                              ? 'krc20-${(map['symbol'] ?? map['ticker'] ?? '').toString().toLowerCase()}'
+                              : null))
+                      ?.toString(),
               decimals: decimals,
               rawBalance: rawBalance,
               rawLockedBalance: rawLocked,
@@ -1871,9 +2081,10 @@ class KaspaApi {
       }
       final status =
           rawStatus != null && RegExp(r'^[a-z0-9_-]{1,32}$').hasMatch(rawStatus)
-              ? rawStatus
-              : null;
-      final assetId = rawAssetId != null &&
+          ? rawStatus
+          : null;
+      final assetId =
+          rawAssetId != null &&
               RegExp(r'^[0-9a-fA-F]{64}i0$').hasMatch(rawAssetId)
           ? rawAssetId
           : null;
@@ -1890,27 +2101,25 @@ class KaspaApi {
       krc20: assets('tokens', 'KRC-20'),
       krc721: assets('krc721_tokens', 'KRC-721'),
       domains: {
-        for (final domain in domains) domain.assetId ?? domain.name: domain
-      }.values.toList()
-        ..sort((a, b) => a.name.compareTo(b.name)),
+        for (final domain in domains) domain.assetId ?? domain.name: domain,
+      }.values.toList()..sort((a, b) => a.name.compareTo(b.name)),
       warnings: warnings,
     );
   }
 
-  List<WalletTransaction> _parseTokenTransactions(
-    Object? raw,
-    String address,
-  ) {
+  List<WalletTransaction> _parseTokenTransactions(Object? raw, String address) {
     final data = _map(_map(raw)['data']);
-    return (data['transactions'] as List? ?? const [])
-        .whereType<Map>()
-        .map((item) {
+    return (data['transactions'] as List? ?? const []).whereType<Map>().map((
+      item,
+    ) {
       final map = item.cast<String, Object?>();
       final from = map['from_wallet']?.toString();
       final to = map['to_wallet']?.toString();
-      final timestamp = DateTime.tryParse(map['timestamp']?.toString() ?? '') ??
+      final timestamp =
+          DateTime.tryParse(map['timestamp']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0);
-      final symbol = map['token_symbol']?.toString().toUpperCase() ??
+      final symbol =
+          map['token_symbol']?.toString().toUpperCase() ??
           map['token_id']?.toString().replaceFirst('krc20-', '').toUpperCase();
       final rawKind = (map['asset_kind'] ?? map['kind'] ?? map['type'] ?? '')
           .toString()
@@ -1918,8 +2127,8 @@ class KaspaApi {
       final assetKind = rawKind.contains('721')
           ? 'KRC-721'
           : rawKind.contains('kns')
-              ? 'KNS'
-              : 'KRC-20';
+          ? 'KNS'
+          : 'KRC-20';
       final displayAmount = map['amount']?.toString();
       final now = DateTime.now();
       if ((from != null &&
@@ -1935,7 +2144,8 @@ class KaspaApi {
         throw KaspaApiException('invalid token transaction metadata');
       }
       return WalletTransaction(
-        id: map['id']?.toString() ??
+        id:
+            map['id']?.toString() ??
             'krc20-${timestamp.microsecondsSinceEpoch}',
         timestamp: timestamp,
         amountSompi: 0,
@@ -1948,9 +2158,7 @@ class KaspaApi {
         from: [
           if (from != null && from.isNotEmpty) TransactionParty(address: from),
         ],
-        to: [
-          if (to != null && to.isNotEmpty) TransactionParty(address: to),
-        ],
+        to: [if (to != null && to.isNotEmpty) TransactionParty(address: to)],
         status: TransactionStatus.confirmed,
       );
     }).toList();
@@ -1990,9 +2198,11 @@ class KaspaApi {
       );
     }
     for (final cell in cells) {
-      final transaction = _map(await _get(
-        '/local-node/transactions/${Uri.encodeComponent(cell.transactionId)}',
-      ));
+      final transaction = _map(
+        await _get(
+          '/local-node/transactions/${Uri.encodeComponent(cell.transactionId)}',
+        ),
+      );
       if (transaction['transaction_id']?.toString().toLowerCase() !=
               cell.transactionId.toLowerCase() ||
           transaction['is_accepted'] != true) {
@@ -2037,9 +2247,11 @@ class KaspaApi {
             final entry = item['utxoEntry'];
             if (outpoint is! Map || entry is! Map) return false;
             final script = entry['scriptPublicKey'];
-            final liveScript = _normalizeScriptPublicKey(script is Map
-                ? (script['scriptPublicKey'] ?? script['script_public_key'])
-                : script);
+            final liveScript = _normalizeScriptPublicKey(
+              script is Map
+                  ? (script['scriptPublicKey'] ?? script['script_public_key'])
+                  : script,
+            );
             return (outpoint['transactionId'] ?? outpoint['transaction_id'])
                         ?.toString()
                         .toLowerCase() ==
@@ -2073,17 +2285,20 @@ class KaspaApi {
         expectedScript.isEmpty) {
       throw KaspaApiException("Invalid Covenant Wyrm cell descriptor.");
     }
-    final transaction = _map(await _get(
-      "/local-node/transactions/${Uri.encodeComponent(transactionId)}",
-    ));
+    final transaction = _map(
+      await _get(
+        "/local-node/transactions/${Uri.encodeComponent(transactionId)}",
+      ),
+    );
     if (transaction["transaction_id"]?.toString().toLowerCase() !=
             transactionId ||
         transaction["is_accepted"] != true) {
       throw KaspaApiException(
-          "The local Kaspa node did not confirm the Covenant Wyrm transaction.");
+        "The local Kaspa node did not confirm the Covenant Wyrm transaction.",
+      );
     }
-    final outputs =
-        (transaction["outputs"] as List? ?? const []).whereType<Map>();
+    final outputs = (transaction["outputs"] as List? ?? const [])
+        .whereType<Map>();
     Map<Object?, Object?>? output;
     for (final candidate in outputs) {
       if (_nullableInt(candidate["index"]) == index) {
@@ -2092,7 +2307,8 @@ class KaspaApi {
       }
     }
     final nodeScript = _normalizeScriptPublicKey(
-        output?["script_public_key"] ?? output?["scriptPublicKey"]);
+      output?["script_public_key"] ?? output?["scriptPublicKey"],
+    );
     final nodeAddress =
         (output?["script_public_key_address"] ?? output?["address"])
             ?.toString();
@@ -2102,7 +2318,8 @@ class KaspaApi {
         nodeScript != expectedScript ||
         nodeAddress != outputAddress) {
       throw KaspaApiException(
-          "Covenant Wyrm data conflicts with the local Kaspa node.");
+        "Covenant Wyrm data conflicts with the local Kaspa node.",
+      );
     }
     final live = await _get(
       "/local-node/addresses/${Uri.encodeComponent(outputAddress)}/utxos",
@@ -2119,33 +2336,41 @@ class KaspaApi {
                   transactionId &&
               _nullableInt(outpoint["index"]) == index &&
               _nullableInt(entry["amount"]) == valueSompi &&
-              _normalizeScriptPublicKey(script is Map
-                      ? (script["scriptPublicKey"] ??
-                          script["script_public_key"])
-                      : script) ==
+              _normalizeScriptPublicKey(
+                    script is Map
+                        ? (script["scriptPublicKey"] ??
+                              script["script_public_key"])
+                        : script,
+                  ) ==
                   expectedScript &&
               entry["isCoinbase"] != true;
         })) {
       throw KaspaApiException(
-          "The local Kaspa node reports that this Covenant Wyrm cell is no longer spendable.");
+        "The local Kaspa node reports that this Covenant Wyrm cell is no longer spendable.",
+      );
     }
   }
 
   static const wyrmCommitAmountSompi = 100000000;
 
   Future<String> waitForWyrmCommitOnOwnNode(
-      String address, String transactionId) async {
+    String address,
+    String transactionId,
+  ) async {
     for (var attempt = 0; attempt < 45; attempt += 1) {
       final selected = await loadWyrmCommitOnOwnNode(address, transactionId);
       if (selected != null) return selected;
       await Future<void>.delayed(const Duration(seconds: 2));
     }
     throw KaspaApiException(
-        "The Wyrm action commit is saved but the local node has not confirmed it. Retry the action to check the same commit.");
+      "The Wyrm action commit is saved but the local node has not confirmed it. Retry the action to check the same commit.",
+    );
   }
 
   Future<String?> loadWyrmCommitOnOwnNode(
-      String address, String transactionId) async {
+    String address,
+    String transactionId,
+  ) async {
     final txid = transactionId.toLowerCase();
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(txid)) {
       throw KaspaApiException('Invalid saved Wyrm action commit ID.');
@@ -2157,7 +2382,9 @@ class KaspaApi {
       endpoint: NetworkSettings.publicKaspaRestUrl,
     );
     if (decoded is! List) {
-      throw KaspaApiException('Invalid Wyrm commit response from the local node.');
+      throw KaspaApiException(
+        'Invalid Wyrm commit response from the local node.',
+      );
     }
     final rows = decoded.whereType<Map>().where((row) {
       final outpoint = row['outpoint'];
@@ -2176,7 +2403,9 @@ class KaspaApi {
     final entry = row['utxoEntry'];
     final script = entry is Map ? entry['scriptPublicKey'] : null;
     final scriptHex = script is Map ? script['scriptPublicKey'] : null;
-    final daa = entry is Map ? _strictWyrmCommitInt(entry['blockDaaScore']) : null;
+    final daa = entry is Map
+        ? _strictWyrmCommitInt(entry['blockDaaScore'])
+        : null;
     if (rows.length != 1 ||
         row['address']?.toString().toLowerCase() != address.toLowerCase() ||
         entry is! Map ||
@@ -2209,22 +2438,23 @@ class KaspaApi {
           'blockDaaScore': daa,
           'isCoinbase': false,
         },
-      }
+      },
     ]);
   }
 
   static int? _strictWyrmCommitInt(Object? value) => switch (value) {
-        int n => n,
-        String s when RegExp(r'^\d+$').hasMatch(s) => int.tryParse(s),
-        _ => null,
-      };
+    int n => n,
+    String s when RegExp(r'^\d+$').hasMatch(s) => int.tryParse(s),
+    _ => null,
+  };
 
   static void validateUtxos(List<Object?> decoded, String address) {
     final seen = <String>{};
     for (final raw in decoded) {
       if (raw is! Map) {
         throw KaspaApiException(
-            'The Kaspa endpoint returned a malformed UTXO.');
+          'The Kaspa endpoint returned a malformed UTXO.',
+        );
       }
       final item = raw.cast<Object?, Object?>();
       final itemAddress = item['address']?.toString();
@@ -2239,7 +2469,8 @@ class KaspaApi {
       final entry = item['utxoEntry'];
       if (outpoint is! Map || entry is! Map) {
         throw KaspaApiException(
-            'The Kaspa endpoint returned a malformed UTXO.');
+          'The Kaspa endpoint returned a malformed UTXO.',
+        );
       }
       final transactionId =
           (outpoint['transactionId'] ?? outpoint['transaction_id'])
@@ -2254,7 +2485,8 @@ class KaspaApi {
           amount == null ||
           amount <= 0) {
         throw KaspaApiException(
-            'The Kaspa endpoint returned a malformed UTXO.');
+          'The Kaspa endpoint returned a malformed UTXO.',
+        );
       }
       if (!seen.add('$transactionId:$index')) {
         throw KaspaApiException(
@@ -2301,9 +2533,8 @@ class KaspaApi {
       checks,
       'Kaspa node · UTXO integrity',
       baseUrl,
-      () => loadUtxos(address).then(
-        (raw) => '${(jsonDecode(raw) as List).length} validated UTXOs',
-      ),
+      () => loadUtxos(address)
+          .then((raw) => '${(jsonDecode(raw) as List).length} validated UTXOs'),
     );
     await _diagnosticProbe(
       checks,
@@ -2317,24 +2548,32 @@ class KaspaApi {
       '$kasvioBaseUrl/api/kcc20/v4',
       () =>
           standardKcc20.get('$kasvioBaseUrl/api/kcc20/v4/status').then((value) {
-        if (_map(value['data'])['status'] != 'ready')
-          throw KaspaApiException('Kasvio is not ready');
-        return 'KCC20 API available';
-      }),
+            if (_map(value['data'])['status'] != 'ready')
+              throw KaspaApiException('Kasvio is not ready');
+            return 'KCC20 API available';
+          }),
     );
-    await _diagnosticProbe(checks, 'KCC20 fallback · Kascov', kascovBaseUrl,
-        () async {
-      final response = await _client
-          .get(Uri.parse(
-              '$kascovBaseUrl/addr/${Uri.encodeComponent(address)}.json'))
-          .timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200 ||
-          _map(jsonDecode(response.body))['network'] != 'mainnet') {
-        throw KaspaApiException(
-            'Kascov account API unavailable (${response.statusCode})');
-      }
-      return 'KCC20 fallback API available';
-    });
+    await _diagnosticProbe(
+      checks,
+      'KCC20 fallback · Kascov',
+      kascovBaseUrl,
+      () async {
+        final response = await _client
+            .get(
+              Uri.parse(
+                '$kascovBaseUrl/addr/${Uri.encodeComponent(address)}.json',
+              ),
+            )
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200 ||
+            _map(jsonDecode(response.body))['network'] != 'mainnet') {
+          throw KaspaApiException(
+            'Kascov account API unavailable (${response.statusCode})',
+          );
+        }
+        return 'KCC20 fallback API available';
+      },
+    );
     return checks;
   }
 
@@ -2347,21 +2586,25 @@ class KaspaApi {
     final watch = Stopwatch()..start();
     try {
       final detail = await operation();
-      checks.add(DiagnosticCheck(
-        name: name,
-        endpoint: endpoint,
-        ok: true,
-        detail: detail,
-        elapsedMs: watch.elapsedMilliseconds,
-      ));
+      checks.add(
+        DiagnosticCheck(
+          name: name,
+          endpoint: endpoint,
+          ok: true,
+          detail: detail,
+          elapsedMs: watch.elapsedMilliseconds,
+        ),
+      );
     } catch (error) {
-      checks.add(DiagnosticCheck(
-        name: name,
-        endpoint: endpoint,
-        ok: false,
-        detail: error.toString(),
-        elapsedMs: watch.elapsedMilliseconds,
-      ));
+      checks.add(
+        DiagnosticCheck(
+          name: name,
+          endpoint: endpoint,
+          ok: false,
+          detail: error.toString(),
+          elapsedMs: watch.elapsedMilliseconds,
+        ),
+      );
     }
   }
 
@@ -2394,7 +2637,8 @@ class KaspaApi {
           return transactionId;
         }
         broadcastError = KaspaApiException(
-            'The Kaspa broadcaster returned no valid transaction ID.');
+          'The Kaspa broadcaster returned no valid transaction ID.',
+        );
       }
     } on TimeoutException catch (error) {
       broadcastError = error;
@@ -2443,9 +2687,11 @@ class KaspaApi {
                 .toString()
                 .toLowerCase();
         if (transactionId == expected) return transactionId;
-        broadcastError = KaspaApiException(transactionId.isEmpty
-            ? 'Toccata wRPC broadcast returned no transaction ID.'
-            : 'Toccata wRPC returned a mismatching transaction ID.');
+        broadcastError = KaspaApiException(
+          transactionId.isEmpty
+              ? 'Toccata wRPC broadcast returned no transaction ID.'
+              : 'Toccata wRPC returned a mismatching transaction ID.',
+        );
       }
     } on TimeoutException catch (error) {
       broadcastError = error;
@@ -2492,16 +2738,25 @@ class KaspaApi {
     return tx['transaction_id'] == transactionId && tx['is_accepted'] == true;
   }
 
-  Future<bool> kaspaPayoutAccepted(String id, String address, int amount) async {
+  Future<bool> kaspaPayoutAccepted(
+    String id,
+    String address,
+    int amount,
+  ) async {
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(id) || amount <= 0) return false;
-    final response = await _client.get(Uri.parse('$baseUrl/local-node/transactions/$id'))
+    final response = await _client
+        .get(Uri.parse('$baseUrl/local-node/transactions/$id'))
         .timeout(const Duration(seconds: 5));
     if (response.statusCode != 200) return false;
     final tx = _map(jsonDecode(response.body));
-    if (tx['transaction_id'] != id || tx['is_accepted'] != true || tx['outputs'] is! List) return false;
+    if (tx['transaction_id'] != id ||
+        tx['is_accepted'] != true ||
+        tx['outputs'] is! List)
+      return false;
     var paid = BigInt.zero;
     for (final entry in (tx['outputs'] as List).whereType<Map>()) {
-      if ((entry['script_public_key_address'] ?? entry['address']) != address) continue;
+      if ((entry['script_public_key_address'] ?? entry['address']) != address)
+        continue;
       final value = BigInt.tryParse('${entry['amount']}');
       if (value == null || value <= BigInt.zero) return false;
       paid += value;
@@ -2513,8 +2768,11 @@ class KaspaApi {
     for (var attempt = 0; attempt < 12; attempt += 1) {
       try {
         final response = await _client
-            .get(Uri.parse(
-                '$baseUrl/local-node/transactions/${Uri.encodeComponent(transactionId)}'))
+            .get(
+              Uri.parse(
+                '$baseUrl/local-node/transactions/${Uri.encodeComponent(transactionId)}',
+              ),
+            )
             .timeout(const Duration(seconds: 5));
         if (response.statusCode >= 200 && response.statusCode < 300) {
           final transaction = _map(jsonDecode(response.body));
@@ -2542,8 +2800,10 @@ class KaspaApi {
     return jsonDecode(response.body);
   }
 
-  Future<Object?> _getReadOnlyWithFallback(String path,
-      {void Function(Object?)? validate}) async {
+  Future<Object?> _getReadOnlyWithFallback(
+    String path, {
+    void Function(Object?)? validate,
+  }) async {
     try {
       final result = await _get(path);
       validate?.call(result);
@@ -2554,7 +2814,9 @@ class KaspaApi {
       /* Retry the independent read-only source. */
     } on KaspaApiException {
       /* Retry the independent read-only source. */
-    } on FormatException {/* Malformed JSON is not an empty account. */}
+    } on FormatException {
+      /* Malformed JSON is not an empty account. */
+    }
     final result = await _getFromPublicFallback(path);
     validate?.call(result);
     return result;
@@ -2578,16 +2840,16 @@ class KaspaApi {
   static List<WalletTransaction> parseTransactions(
     Object? raw,
     String address,
-  ) =>
-      parseTransactionsForAddresses(raw, [address]);
+  ) => parseTransactionsForAddresses(raw, [address]);
 
   static List<WalletTransaction> parseTransactionsForAddresses(
     Object? raw,
     Iterable<String> addresses,
   ) {
     final controlled = addresses.map((item) => item.toLowerCase()).toSet();
-    final list =
-        raw is List ? raw : (_map(raw)["transactions"] as List? ?? const []);
+    final list = raw is List
+        ? raw
+        : (_map(raw)["transactions"] as List? ?? const []);
     return list.whereType<Map>().map((item) {
       final map = item.cast<String, Object?>();
       final outputs = (map["outputs"] as List? ?? const []).whereType<Map>();
@@ -2599,8 +2861,8 @@ class KaspaApi {
       final from = <TransactionParty>[];
       final to = <TransactionParty>[];
       final covenantTransactions = <String, Set<String>>{};
-      final transactionId =
-          (map['transaction_id'] ?? map['id'] ?? '').toString();
+      final transactionId = (map['transaction_id'] ?? map['id'] ?? '')
+          .toString();
       void rememberCovenant(Map row, {String? origin}) {
         final cid = row['covenant_id']?.toString().toLowerCase() ?? '';
         if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(cid)) return;
@@ -2624,18 +2886,17 @@ class KaspaApi {
         totalOutput += amount;
         final outputAddress = output["script_public_key_address"]?.toString();
         if (outputAddress != null && outputAddress.isNotEmpty) {
-          to.add(TransactionParty(
-            address: outputAddress,
-            amountSompi: amount,
-          ));
+          to.add(TransactionParty(address: outputAddress, amountSompi: amount));
           if (controlled.contains(outputAddress.toLowerCase())) {
             received += amount;
           }
         }
       }
       for (final input in inputs) {
-        rememberCovenant(input,
-            origin: input['previous_outpoint_hash']?.toString());
+        rememberCovenant(
+          input,
+          origin: input['previous_outpoint_hash']?.toString(),
+        );
         final previous =
             input["previous_outpoint_resolved"] ?? input["previous_outpoint"];
         String? inputAddress;
@@ -2654,10 +2915,9 @@ class KaspaApi {
           );
         }
         if (inputAddress != null && inputAddress.isNotEmpty) {
-          from.add(TransactionParty(
-            address: inputAddress,
-            amountSompi: inputAmount,
-          ));
+          from.add(
+            TransactionParty(address: inputAddress, amountSompi: inputAmount),
+          );
           if (controlled.contains(inputAddress.toLowerCase())) {
             spent += inputAmount;
           }
@@ -2701,8 +2961,8 @@ class KaspaApi {
   static int? _nullableInt(Object? value) => value == null
       ? null
       : value is num
-          ? value.toInt()
-          : int.tryParse('$value');
+      ? value.toInt()
+      : int.tryParse('$value');
   static double? _asDouble(Object? value) =>
       value is num ? value.toDouble() : double.tryParse('$value');
   static double _pow10(int exponent) {
@@ -2765,7 +3025,7 @@ class _Kcc20Wallet {
   static const signingWarning =
       'Some KCC20 balances could not be mapped to complete signing cells.';
   String get warning => [
-        if (signingIssues.isNotEmpty) signingWarning,
-        _warning.replaceAll(signingWarning, '').trim(),
-      ].where((s) => s.isNotEmpty).join(' ');
+    if (signingIssues.isNotEmpty) signingWarning,
+    _warning.replaceAll(signingWarning, '').trim(),
+  ].where((s) => s.isNotEmpty).join(' ');
 }
